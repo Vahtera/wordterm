@@ -27,8 +27,19 @@ func (m Model) helpLines() []string {
 
 func (m Model) helpText() string { return strings.Join(m.helpLines(), "\n") }
 
+// helpVisible is how many help lines fit on screen.
+func (m Model) helpVisible() int { return max(m.height-7, 5) }
+
 func (m Model) helpBox() string {
-	return m.theme.Box(strings.Join(append(m.helpLines(), "", "Esc or Q closes"), "\n"))
+	all := m.helpLines()
+	vis := m.helpVisible()
+	footer := "Esc or Q closes"
+	if len(all) > vis {
+		top := min(m.helpTop, len(all)-vis)
+		all = all[top : top+vis]
+		footer = "Up/Down scroll   Esc or Q closes"
+	}
+	return m.theme.Box(strings.Join(append(append([]string{}, all...), "", footer), "\n"))
 }
 
 func (m Model) aboutBox() string {
@@ -38,20 +49,29 @@ func (m Model) aboutBox() string {
 }
 
 type rebindState struct {
-	idx       int
+	idx, top  int
 	capturing bool
 	msg       string
 }
 
 func (m Model) rebindBox() string {
 	r := m.rebind
+	n := len(settings.Actions)
+	rows := max(min(m.height-11, n), 4)
+	if r.idx < r.top {
+		r.top = r.idx
+	}
+	if r.idx >= r.top+rows {
+		r.top = r.idx - rows + 1
+	}
 	lines := []string{"Rebind Keys", ""}
-	for i, a := range settings.Actions {
+	for i := r.top; i < n && i < r.top+rows; i++ {
+		a := settings.Actions[i]
 		key := m.cfg.Keys[a.ID]
 		if r.capturing && i == r.idx {
 			key = "press a key..."
 		}
-		row := ui.Pad(fmt.Sprintf(" %-16s %s", a.Label, key), 38)
+		row := ui.Pad(fmt.Sprintf(" %-18s %s", a.Label, key), 40)
 		if i == r.idx {
 			row = invert.Render(row)
 		}

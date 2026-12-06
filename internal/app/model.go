@@ -61,6 +61,7 @@ type Model struct {
 
 	theme        ui.Theme // colors; the zero value = terminal colors
 	themeSel     *themeState
+	helpTop      int // first visible line of the help overlay
 	browse       *browseState // File > Open Project... folder browser
 	screenwriter bool
 	prevFocus    Focus
@@ -240,47 +241,6 @@ func (m *Model) saveWith(interactive bool) {
 	}
 }
 
-func (m *Model) requestReload() {
-	if m.welcome {
-		m.msg = "The built-in help project is read-only"
-		return
-	}
-	if m.flush() != nil {
-		return
-	}
-	if has, err := m.sess.HasChanges(); err != nil || has {
-		m.ask("Discard unsaved changes and reload? (y/n)", "yn", func(m *Model, a string) tea.Cmd {
-			if a == "y" {
-				m.reloadNow()
-			}
-			return nil
-		})
-		return
-	}
-	m.reloadNow()
-}
-
-func (m *Model) reloadNow() {
-	if err := m.sess.Reload(); err != nil {
-		m.msg = "Reload failed: " + err.Error()
-		return
-	}
-	p, err := project.Load(m.sess.Root)
-	if err != nil {
-		m.msg = "Reload failed: " + err.Error()
-		return
-	}
-	last := m.proj.Meta.LastOpened
-	m.proj = p
-	if last != nil {
-		m.proj.Meta.LastOpened = last
-	}
-	m.cur = project.SceneRef{}
-	m.ed = editor.New("") // discard in-memory edits
-	m.openLast()
-	m.msg = "Reloaded"
-}
-
 func (m *Model) ask(label, keys string, done func(*Model, string) tea.Cmd) {
 	m.prompt = &prompt{label: label, keys: keys, done: done}
 }
@@ -387,8 +347,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case m.browse != nil:
 			return m, m.browseKey(k)
 		case m.overlay != ovNone:
-			if k == "esc" || k == "q" {
-				m.overlay = ovNone
+			switch k {
+			case "esc", "q":
+				m.overlay, m.helpTop = ovNone, 0
+			case "up":
+				m.helpTop = max(m.helpTop-1, 0)
+			case "down":
+				m.helpTop = min(m.helpTop+1, max(len(m.helpLines())-m.helpVisible(), 0))
 			}
 		case m.adjust != adjNone:
 			m.adjustKey(k)
@@ -475,25 +440,39 @@ func (m *Model) fail(err error) tea.Cmd {
 	return nil
 }
 
-func (m *Model) addItem() {
+// afterMove keeps the open scene and the navigator pointing at an item that was
+// renamed or moved (old and nw name the same item; a chapter when Scene is empty).
+func (m *Model) afterMove(old, nw project.SceneRef) {
+	if old.Scene == "" { // a chapter: everything inside it follows
+		m.cur.Chapter = project.Rebase(m.cur.Chapter, old.Chapter, nw.Chapter)
+		m.nav.RenamePath(old.Chapter, nw.Chapter)
+		m.nav.Expand(project.ParentPath(nw.Chapter))
+		m.nav.Select(navigator.Item{Kind: navigator.Chapter, Chapter: nw.Chapter})
+	} else {
+		if m.cur == old {
+			m.cur = nw
+		}
+		m.nav.Expand(nw.Chapter)
+		m.nav.Select(navigator.Item{Kind: navigator.Scene, Chapter: nw.Chapter, Scene: nw.Scene})
+	}
+	m.refreshCounts()
+}
+
+// addScene adds a scene inside the selected chapter (at its end), or right after the selected scene.
+func (m *Model) addScene() {
 	if m.readOnly() {
 		return
 	}
 	meta := &m.proj.Meta
 	it := m.nav.Selected(meta)
 	if it.Kind == navigator.Root {
-		m.askText("New chapter name:", "", func(m *Model, name string) tea.Cmd {
-			if err := m.proj.AddChapter(name); err != nil {
-				return m.fail(err)
-			}
-			m.nav.Select(navigator.Item{Kind: navigator.Chapter, Chapter: name})
-			return nil
-		})
+		m.msg = "Select a chapter first (a scene must be inside a chapter)"
 		return
 	}
 	ch, at := it.Chapter, -1
 	if it.Kind == navigator.Scene {
-		at = meta.SceneIndex(ch, it.Scene) + 1
+		_, idx := meta.IndexOf(project.SceneRef{Chapter: it.Chapter, Scene: it.Scene})
+		at = idx + 1
 	}
 	m.askText("New scene name:", "", func(m *Model, name string) tea.Cmd {
 		ref, err := m.proj.AddScene(ch, at, name)
@@ -510,35 +489,66 @@ func (m *Model) addItem() {
 	})
 }
 
+// addChapter adds a chapter beside the selected item: a new top-level chapter on
+// the project row, otherwise right after the selected chapter or scene in the same
+// parent. Use indent to nest it.
+func (m *Model) addChapter() {
+	if m.readOnly() {
+		return
+	}
+	meta := &m.proj.Meta
+	it := m.nav.Selected(meta)
+	parent, at := "", -1
+	switch it.Kind {
+	case navigator.Chapter:
+		var idx int
+		parent, idx = meta.IndexOf(project.SceneRef{Chapter: it.Chapter})
+		at = idx + 1
+	case navigator.Scene:
+		_, idx := meta.IndexOf(project.SceneRef{Chapter: it.Chapter, Scene: it.Scene})
+		parent, at = it.Chapter, idx+1
+	}
+	m.askText("New chapter name:", "", func(m *Model, name string) tea.Cmd {
+		path, err := m.proj.AddChapter(parent, at, name)
+		if err != nil {
+			return m.fail(err)
+		}
+		m.nav.Expand(parent)
+		m.nav.Select(navigator.Item{Kind: navigator.Chapter, Chapter: path})
+		return nil
+	})
+}
+
 func (m *Model) deleteItem() {
 	if m.readOnly() {
 		return
 	}
 	meta := &m.proj.Meta
 	it := m.nav.Selected(meta)
+	ref := project.SceneRef{Chapter: it.Chapter, Scene: it.Scene}
 	switch it.Kind {
 	case navigator.Root:
 		m.msg = "The project cannot be deleted"
 	case navigator.Chapter:
-		if n := len(meta.Chapters[meta.ChapterIndex(it.Chapter)].Scenes); n > 0 {
-			m.msg = "Chapter is not empty: delete its scenes first"
+		if len(meta.Kids(it.Chapter)) > 0 {
+			m.msg = "Chapter is not empty: delete its contents first"
 			return
 		}
-		m.ask(fmt.Sprintf("Delete chapter '%s'? (y/n)", it.Chapter), "yn", func(m *Model, a string) tea.Cmd {
+		m.ask(fmt.Sprintf("Delete chapter '%s'? (y/n)", project.BaseName(it.Chapter)), "yn", func(m *Model, a string) tea.Cmd {
 			if a == "y" {
-				if err := m.proj.DeleteChapter(it.Chapter); err != nil {
+				if err := m.proj.Delete(ref); err != nil {
 					return m.fail(err)
 				}
+				m.refreshCounts()
 			}
 			return nil
 		})
 	case navigator.Scene:
-		ref := project.SceneRef{Chapter: it.Chapter, Scene: it.Scene}
 		m.ask(fmt.Sprintf("Delete scene '%s'? (y/n)", meta.SceneName(it.Chapter, it.Scene)), "yn", func(m *Model, a string) tea.Cmd {
 			if a != "y" {
 				return nil
 			}
-			if err := m.proj.DeleteScene(ref.Chapter, ref.Scene); err != nil {
+			if err := m.proj.Delete(ref); err != nil {
 				return m.fail(err)
 			}
 			if m.cur == ref {
@@ -558,6 +568,7 @@ func (m *Model) renameItem() {
 	}
 	meta := &m.proj.Meta
 	it := m.nav.Selected(meta)
+	ref := project.SceneRef{Chapter: it.Chapter, Scene: it.Scene}
 	switch it.Kind {
 	case navigator.Root:
 		m.askText("Project name:", meta.Name, func(m *Model, name string) tea.Cmd {
@@ -567,73 +578,63 @@ func (m *Model) renameItem() {
 			return nil
 		})
 	case navigator.Chapter:
-		m.askText("Rename chapter:", it.Chapter, func(m *Model, name string) tea.Cmd {
-			if m.flush() != nil {
-				return nil
-			}
-			if err := m.proj.RenameChapter(it.Chapter, name); err != nil {
-				return m.fail(err)
-			}
-			m.nav.Rename(it.Chapter, name)
-			if m.cur.Chapter == it.Chapter {
-				m.cur.Chapter = name
-			}
-			return nil
+		m.askText("Rename chapter:", project.BaseName(it.Chapter), func(m *Model, name string) tea.Cmd {
+			return m.renameTo(ref, name)
 		})
 	case navigator.Scene:
 		m.askText("Rename scene:", meta.SceneName(it.Chapter, it.Scene), func(m *Model, name string) tea.Cmd {
-			if m.flush() != nil {
-				return nil
-			}
-			ref, err := m.proj.RenameScene(it.Chapter, it.Scene, name)
-			if err != nil {
-				return m.fail(err)
-			}
-			if m.cur.Chapter == it.Chapter && m.cur.Scene == it.Scene {
-				m.cur = ref
-			}
-			m.nav.Select(navigator.Item{Kind: navigator.Scene, Chapter: ref.Chapter, Scene: ref.Scene})
-			return nil
+			return m.renameTo(ref, name)
 		})
 	}
 }
 
-// moveItem implements F5 (d=-1) and F6 (d=+1).
-func (m *Model) moveItem(d int) {
+func (m *Model) renameTo(ref project.SceneRef, name string) tea.Cmd {
+	if m.flush() != nil {
+		return nil
+	}
+	nw, err := m.proj.Rename(ref, name)
+	if err != nil {
+		return m.fail(err)
+	}
+	m.afterMove(ref, nw)
+	return nil
+}
+
+// relocate applies a move operation to the selected item and follows it.
+func (m *Model) relocate(op func(*project.Project, project.SceneRef) (project.SceneRef, error)) {
 	if m.readOnly() {
 		return
 	}
-	meta := &m.proj.Meta
-	it := m.nav.Selected(meta)
-	if it.Kind == navigator.Root || m.flush() != nil {
+	it := m.nav.Selected(&m.proj.Meta)
+	if it.Kind == navigator.Root || m.flush() != nil { // files move: save the open scene first
 		return
 	}
-	ci := meta.ChapterIndex(it.Chapter)
-	if it.Kind == navigator.Chapter {
-		if ni, err := m.proj.MoveChapter(ci, d); err != nil {
-			m.fail(err)
-		} else if ni == ci {
-			m.msg = "Cannot move further"
-		}
-		return
-	}
-	si := meta.SceneIndex(it.Chapter, it.Scene)
-	nci, nsi, err := m.proj.MoveScene(ci, si, d)
-	if err != nil {
-		m.fail(err)
-		return
-	}
-	if nci == ci && nsi == si {
+	ref := project.SceneRef{Chapter: it.Chapter, Scene: it.Scene}
+	nw, err := op(m.proj, ref)
+	switch {
+	case errors.Is(err, project.ErrNoMove):
 		m.msg = "Cannot move further"
-		return
+	case err != nil:
+		m.fail(err)
+	default:
+		m.afterMove(ref, nw)
 	}
-	ref := project.SceneRef{Chapter: meta.Chapters[nci].Name, Scene: meta.Chapters[nci].Scenes[nsi].File}
-	if m.cur.Chapter == it.Chapter && m.cur.Scene == it.Scene {
-		m.cur = ref
-	}
-	m.nav.Expand(ref.Chapter)
-	m.nav.Select(navigator.Item{Kind: navigator.Scene, Chapter: ref.Chapter, Scene: ref.Scene})
-	m.refreshCounts()
+}
+
+// moveItem implements move up (d = -1) and move down (d = +1).
+func (m *Model) moveItem(d int) {
+	m.relocate(func(p *project.Project, ref project.SceneRef) (project.SceneRef, error) { return p.Step(ref, d) })
+}
+
+// indentItem nests the selected item into the chapter above it; with out set it
+// moves the item out of its chapter instead.
+func (m *Model) indentItem(out bool) {
+	m.relocate(func(p *project.Project, ref project.SceneRef) (project.SceneRef, error) {
+		if out {
+			return p.Outdent(ref)
+		}
+		return p.Indent(ref)
+	})
 }
 
 // promptText is the status-bar text of the open prompt.

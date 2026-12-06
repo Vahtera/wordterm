@@ -1,6 +1,10 @@
 package project
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestValidateName(t *testing.T) {
 	bad := []string{"", " a", "a ", ".", "..", "a/b", `a\b`, "a:b", "con", "NUL.txt", "x.", "a*b"}
@@ -41,5 +45,40 @@ func TestCreateLoadResolve(t *testing.T) {
 func TestCountWords(t *testing.T) {
 	if n := CountWords("héllo wörld  日本\t語\n x"); n != 5 {
 		t.Fatalf("got %d, want 5", n)
+	}
+}
+
+func TestJSONLayouts(t *testing.T) {
+	// the version 1 layout older builds wrote still loads
+	legacy := `{"format_version":1,"name":"N","author":"","author_info":"","chapters":[{"name":"C","scenes":["a",{"name":"b","file":"b_2"}]}]}`
+	var m Meta
+	if err := json.Unmarshal([]byte(legacy), &m); err != nil {
+		t.Fatal(err)
+	}
+	k := m.Chapters[0].Kids
+	if len(k) != 2 || k[0].IsChapter || k[0].Name != "a" || k[0].File != "a" || k[1].Name != "b" || k[1].File != "b_2" {
+		t.Fatalf("legacy chapter: %+v", k)
+	}
+	// without nesting it is written in the old layout, so older builds can still read it
+	out, _ := json.Marshal(m)
+	if !strings.Contains(string(out), `"format_version":1`) || !strings.Contains(string(out), `"scenes"`) || strings.Contains(string(out), `"children"`) {
+		t.Fatalf("flat project: %s", out)
+	}
+	// nesting switches to version 2
+	m.Chapters[0].Kids = append(m.Chapters[0].Kids, NewChapter("Sub", NewScene("x")))
+	out, _ = json.Marshal(m)
+	if !strings.Contains(string(out), `"format_version":2`) || !strings.Contains(string(out), `"children"`) {
+		t.Fatalf("nested project: %s", out)
+	}
+	var back Meta
+	if err := json.Unmarshal(out, &back); err != nil {
+		t.Fatal(err)
+	}
+	if k := back.Chapters[0].Kids; len(k) != 3 || !k[2].IsChapter || len(k[2].Kids) != 1 {
+		t.Fatalf("round trip: %+v", k)
+	}
+	back.Version = FormatVersion + 1
+	if back.Validate() == nil {
+		t.Fatal("a newer format version must be refused")
 	}
 }

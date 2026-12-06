@@ -22,23 +22,32 @@ type Action struct {
 }
 
 var Actions = []Action{
-	{"help", "Help overlay", "f1", false},
-	{"switch_pane", "Switch pane", "f3", false},
-	{"screenwriter", "Screenwriter mode", "f11", false},
-	{"save", "Save project", "f10", false},
-	{"reload", "Reload project", "f9", false},
+	{"help", "Help overlay", "ctrl+h", false},
+	{"switch_pane", "Switch pane", "tab", false},
+	{"screenwriter", "Screenwriter mode", "ctrl+0", false},
+	{"save", "Save project", "ctrl+s", false},
 	{"quit", "Quit", "ctrl+q", false},
-	{"rename", "Rename item", "f2", true},
-	{"move_up", "Move item up", "f5", true},
-	{"move_down", "Move item down", "f6", true},
-	{"add", "Add item", "+", true},
-	{"delete", "Delete item", "-", true},
+	{"rename", "Rename item", "ctrl+r", true},
+	{"move_up", "Move item up", "ctrl+up", true},
+	{"move_down", "Move item down", "ctrl+down", true},
+	{"indent", "Indent item", "ctrl+right", true},
+	{"outdent", "Outdent item", "ctrl+left", true},
+	{"add_scene", "Add scene", "ctrl++", true},
+	{"add_chapter", "Add chapter", "ctrl+shift++", true},
+	{"delete", "Delete item", "ctrl+-", true},
+}
+
+// Defaults of earlier versions. A stored binding that still equals one of them
+// was never customised, so it moves to the new default instead of being kept.
+var legacyDefaults = map[string]string{
+	"help": "f1", "switch_pane": "f3", "screenwriter": "f11", "save": "f10", "rename": "f2",
+	"move_up": "f5", "move_down": "f6", "add_scene": "+", "delete": "-",
 }
 
 // Keys that always keep their editing/navigation meaning.
 var reserved = map[string]bool{"up": true, "down": true, "left": true, "right": true, "enter": true,
 	"backspace": true, "delete": true, "home": true, "end": true, "pgup": true, "pgdown": true,
-	"tab": true, "shift+tab": true, "ctrl+z": true, "ctrl+y": true, "ctrl+c": true}
+	"shift+tab": true, "ctrl+z": true, "ctrl+y": true, "ctrl+c": true}
 
 // ThemeColors names a color for each part of the screen: a palette name such as
 // "dark_blue", a hex value such as "#336699", or "default" for the terminal's own color.
@@ -125,9 +134,17 @@ func Load() (Settings, string) {
 	s.AutosaveInterval = max(in.AutosaveInterval, 5)
 	s.DefaultSavePath, s.AuthorName = in.DefaultSavePath, in.AuthorName
 	s.Theme, s.Themes = in.Theme, in.Themes
+	if k, ok := in.Keys["add"]; ok { // the old "Add item" key is now "Add scene"
+		if _, has := in.Keys["add_scene"]; !has {
+			if in.Keys == nil {
+				in.Keys = map[string]string{}
+			}
+			in.Keys["add_scene"] = k
+		}
+	}
 	note := ""
 	for _, a := range Actions {
-		if k, ok := in.Keys[a.ID]; ok && k != a.Default {
+		if k, ok := in.Keys[a.ID]; ok && k != a.Default && k != legacyDefaults[a.ID] {
 			if err := s.SetKey(a.ID, k); err != nil {
 				note = "Ignored key binding for " + a.Label + ": " + err.Error()
 			}

@@ -1,6 +1,10 @@
 package settings
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestDefaults(t *testing.T) {
 	s := Default()
@@ -18,15 +22,18 @@ func TestDefaults(t *testing.T) {
 
 func TestSetKeyRules(t *testing.T) {
 	s := Default()
-	for _, c := range []struct{ id, key string }{{"save", "f1"}, {"save", "esc"}, {"save", "a"}, {"add", "up"}} {
+	for _, c := range []struct{ id, key string }{{"save", "ctrl+h"}, {"save", "esc"}, {"save", "a"}, {"add_scene", "up"}} {
 		if s.SetKey(c.id, c.key) == nil {
 			t.Errorf("SetKey(%s,%s) should fail", c.id, c.key)
 		}
 	}
-	if err := s.SetKey("save", "ctrl+s"); err != nil {
+	if err := s.SetKey("save", "ctrl+x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetKey("add", "="); err != nil {
+	if err := s.SetKey("switch_pane", "tab"); err != nil {
+		t.Fatalf("Tab is free for switching panes: %v", err)
+	}
+	if err := s.SetKey("add_scene", "="); err != nil {
 		t.Fatalf("printable key for a navigator-only action should be allowed: %v", err)
 	}
 }
@@ -40,15 +47,53 @@ func TestRoundTrip(t *testing.T) {
 	s.Autosave, s.NavigatorWidth = true, 20
 	s.DefaultSavePath, s.AuthorName = "/tmp/books", "A. Writer"
 	s.Theme = "ocean"
-	if err := s.SetKey("save", "ctrl+s"); err != nil {
+	if err := s.SetKey("save", "ctrl+w"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
 	got, note := Load()
-	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+s" || got.Keys["help"] != "f1" ||
+	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+w" || got.Keys["help"] != "ctrl+h" ||
 		got.DefaultSavePath != "/tmp/books" || got.AuthorName != "A. Writer" || got.Theme != "ocean" {
 		t.Fatalf("note=%q got=%+v", note, got)
+	}
+}
+
+func TestDefaultKeys(t *testing.T) {
+	want := map[string]string{"save": "ctrl+s", "quit": "ctrl+q", "add_scene": "ctrl++", "add_chapter": "ctrl+shift++",
+		"delete": "ctrl+-", "help": "ctrl+h", "move_up": "ctrl+up", "move_down": "ctrl+down", "rename": "ctrl+r",
+		"screenwriter": "ctrl+0", "indent": "ctrl+right", "outdent": "ctrl+left", "switch_pane": "tab"}
+	got := Default().Keys
+	for id, k := range want {
+		if got[id] != k {
+			t.Errorf("%s = %q, want %q", id, got[id], k)
+		}
+	}
+	if _, ok := got["reload"]; ok || len(got) != len(want) {
+		t.Errorf("unexpected actions: %v", got)
+	}
+}
+
+// A config written by an older version: untouched old defaults move to the new
+// defaults, custom keys stay, "add" becomes "add_scene", and "reload" is dropped.
+func TestOldConfigIsMigrated(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME"} {
+		t.Setenv(k, dir)
+	}
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	old := "[keys]\nhelp = \"f1\"\nsave = \"ctrl+k\"\nadd = \"ctrl+n\"\ndelete = \"-\"\nreload = \"f9\"\n"
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, note := Load()
+	if note != "" || got.Keys["help"] != "ctrl+h" || got.Keys["save"] != "ctrl+k" ||
+		got.Keys["add_scene"] != "ctrl+n" || got.Keys["delete"] != "ctrl+-" {
+		t.Fatalf("note=%q keys=%v", note, got.Keys)
 	}
 }

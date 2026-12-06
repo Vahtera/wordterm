@@ -57,18 +57,26 @@ Without arguments you get a read-only copy of the key list. Press Esc > File > N
 | Key | Action |
 |---|---|
 | Esc | Main menu (fixed) |
-| F1 | Help (current bindings) |
-| F3 | Switch pane (Navigator / Editor) |
-| F11 | Screenwriter Mode on/off |
-| F10 / F9 | Save / Reload project (both ask first) |
+| Ctrl+H | Help (current bindings) |
+| Tab | Switch pane (Navigator / Editor) |
+| Ctrl+0 | Screenwriter Mode on/off |
+| Ctrl+S | Save project (asks first) |
 | Ctrl+Q, Ctrl+C | Quit (asks Save / Discard / Cancel if there are unsaved changes) |
 | Ctrl+Z / Ctrl+Y | Undo / redo (per open scene) |
 | Navigator: arrows, Enter | Move, collapse/expand, open scene |
-| Navigator: `+` `-` | Add / delete item (a chapter must be empty before it can be deleted) |
-| Navigator: F2 | Rename |
-| Navigator: F5 / F6 | Move up / down (scenes cross chapter borders; the file moves too) |
+| Navigator: Ctrl++ | Add scene (inside the selected chapter, or after the selected scene) |
+| Navigator: Ctrl+Shift++ | Add chapter (beside the selected item; use Indent to nest it) |
+| Navigator: Ctrl+- | Delete item (a chapter must be empty before it can be deleted) |
+| Navigator: Ctrl+R | Rename |
+| Navigator: Ctrl+Up / Ctrl+Down | Move up / down (a scene at the edge of its chapter hops into the neighbouring chapter; the file moves too) |
+| Navigator: Ctrl+Right / Ctrl+Left | Indent / outdent (into the chapter above / out of the current chapter) |
 
-The default pane switch is F3 rather than Ctrl+Tab because most terminals cannot report Ctrl+Tab.
+All of these except Esc can be rebound in Settings > Rebind Keys. Ctrl+0, Ctrl++, Ctrl+Shift++ and the
+Ctrl+arrow keys need a terminal that reports modified keys (Kitty, WezTerm, foot, Windows Terminal, iTerm2 with
+"report modifiers", ...). On a US keyboard Ctrl++ is Ctrl+Shift+=; rebind Add chapter there.
+In some terminals Backspace sends the same code as Ctrl+H; rebind Help if Backspace opens it.
+
+Removed: the "Reload project" action (use File > Open Project...).
 
 ### Menus
 
@@ -78,19 +86,35 @@ Help: About..., Keys.
 
 ## Projects
 
+Chapters can contain scenes and other chapters (up to 5 levels):
+
     Example/
-    ├── Example.json            metadata: names, order, last opened scene, format version
-    ├── Chapter1/
-    │   ├── Scene1.txt          UTF-8 plain text
-    │   └── Scene2.txt
-    └── Chapter2/
-        └── Scene1_2.txt        stored under a different file name if a move would clash
+    ├── Example.json
+    ├── Chapter 1/
+    │   ├── Scene 1.txt
+    │   └── Chapter 1.1/
+    │       └── Scene A.txt
+    └── Chapter 2/
+        └── Scene B.txt
+
 
 ![wordterm Example Project](https://github.com/Vahtera/wordterm/blob/main/example_project.png?raw=true)
 
-The project folder must contain exactly one `.json` file. Chapter and scene order is stored in the JSON.
-A scene is a plain string in the JSON, or `{"name": "Scene1", "file": "Scene1_2"}` when its file name had
-to differ from its name. Line endings are saved as LF.
+Chapters are folders, scenes are `.txt` files; the order of everything is kept in the JSON. A project that uses no
+nesting is saved in the original layout (`"format_version": 1`, chapters with a `"scenes"` list), so older builds can
+still open it. Once a chapter contains a chapter, the project is saved as `"format_version": 2` and every chapter has
+a `"children"` list of scenes and chapters in order:
+
+    {"format_version": 2, "name": "Example", "chapters": [
+      {"name": "Chapter 1", "children": [
+          "Scene 1",
+          {"name": "Chapter 1.1", "children": ["Scene A"]}]},
+      {"name": "Chapter 2", "children": ["Scene B"]}]}
+
+A scene is a plain string, or `{"name": "Scene 1", "file": "Scene 1_2"}` when its file name had to differ.
+Older Wordterm builds refuse version 2 projects instead of opening them and losing the nesting.
+Paths (shown in `last_opened_scene`) join chapter names with `/`. Deep nesting plus long names can hit the
+260-character path limit on Windows.
 
 ### Working copy and saving
 

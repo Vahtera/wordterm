@@ -24,11 +24,16 @@ func onOff(b bool) string {
 // keyName is the name used for key bindings; shifted "+" is normalised.
 func keyName(msg tea.KeyPressMsg) string {
 	k := msg.String()
-	if k == "shift+=" || msg.Key().Text == "+" {
+	switch k {
+	case "ctrl+shift+=": // US layouts: Ctrl and the + key (Shift+=)
+		return "ctrl++"
+	case "ctrl+_": // terminals without enhanced key reporting send Ctrl+_ for Ctrl+-
+		return "ctrl+-"
+	case "shift+=":
 		return "+"
 	}
-	if msg.Key().Text == "-" {
-		return "-"
+	if t := msg.Key().Text; t == "+" || t == "-" {
+		return t
 	}
 	return k
 }
@@ -198,8 +203,6 @@ func (m *Model) doAction(id string) tea.Cmd {
 		}
 	case "save":
 		m.askSave()
-	case "reload":
-		m.requestReload()
 	case "quit":
 		return m.requestQuit()
 	case "rename":
@@ -208,8 +211,14 @@ func (m *Model) doAction(id string) tea.Cmd {
 		m.moveItem(-1)
 	case "move_down":
 		m.moveItem(1)
-	case "add":
-		m.addItem()
+	case "add_scene":
+		m.addScene()
+	case "add_chapter":
+		m.addChapter()
+	case "indent":
+		m.indentItem(false)
+	case "outdent":
+		m.indentItem(true)
 	case "delete":
 		m.deleteItem()
 	}

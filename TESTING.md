@@ -37,3 +37,10 @@ Suggested: Kitty, GNOME Terminal / Konsole, Alacritty, WezTerm, Windows Terminal
 - [ ] Cursor movement and Backspace treat each of these as one character; wrapping does not split them.
 - [ ] Non-US keyboard layout: letters, AltGr characters, and the `+` / `-` navigator keys work (rebind if your layout makes them awkward).
 - [ ] Word counts match a reference count for text in several languages.
+
+- [ ] Add chapters and scenes with Ctrl+Shift++ / Ctrl++; indent and outdent chapters and scenes with Ctrl+Right / Ctrl+Left; the folders on disk match the tree.
+- [ ] Rename a chapter that contains the open scene: typing continues, Save writes into the renamed folder.
+- [ ] Move (Ctrl+Up/Down) scenes and chapters, including past the edge of a chapter.
+- [ ] Open a nested project from before this change (flat) and a nested one; both load; a flat project is still readable by the previous release.
+- [ ] Tab switches panes; Ctrl+H, Ctrl+S, Ctrl+Q, Ctrl+R, Ctrl+0 work in your terminal.
+- [ ] Narrow navigator: deep names end in an ellipsis; widening it in Settings shows more.

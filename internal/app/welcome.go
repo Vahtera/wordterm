@@ -28,7 +28,7 @@ func NewWelcome(cfg settings.Settings, note string) (Model, string, error) {
 	ref := project.SceneRef{Chapter: "Help", Scene: "Keys"}
 	p := &project.Project{Root: dir, MetaPath: filepath.Join(dir, "Wordterm.json"), Meta: project.Meta{
 		Version: project.FormatVersion, Name: "Wordterm", LastOpened: &ref,
-		Chapters: []project.Chapter{{Name: "Help", Scenes: []project.Scene{{Name: "Keys", File: "Keys"}}}},
+		Chapters: []project.Node{project.NewChapter("Help", project.NewScene("Keys"))},
 	}}
 	if err := os.Mkdir(filepath.Join(dir, "Help"), 0o755); err != nil {
 		return fail(err)
