@@ -61,7 +61,7 @@ Without arguments you get a read-only copy of the key list. Press Esc > File > N
 | Tab | Switch pane (Navigator / Editor) |
 | Ctrl+0 | Screenwriter Mode on/off |
 | Ctrl+S | Save project (asks first) |
-| Ctrl+Q, Ctrl+C | Quit (asks Save / Discard / Cancel if there are unsaved changes) |
+| Ctrl+Q | Quit (asks Save / Discard / Cancel if there are unsaved changes) |
 | Ctrl+Z / Ctrl+Y | Undo / redo (per open scene) |
 | Navigator: arrows, Enter | Move, collapse/expand, open scene |
 | Navigator: Ctrl++ | Add scene (inside the selected chapter, or after the selected scene) |
@@ -70,13 +70,33 @@ Without arguments you get a read-only copy of the key list. Press Esc > File > N
 | Navigator: Ctrl+R | Rename |
 | Navigator: Ctrl+Up / Ctrl+Down | Move up / down (a scene at the edge of its chapter hops into the neighbouring chapter; the file moves too) |
 | Navigator: Ctrl+Right / Ctrl+Left | Indent / outdent (into the chapter above / out of the current chapter) |
+| Shift + arrows / Home / End / PgUp / PgDn | Select text |
+| Ctrl+Left / Ctrl+Right | Move by word (Ctrl+Shift+Left/Right selects by word) |
+| Ctrl+A | Select all |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
+| Backspace / Delete / typing / Enter | Replace or delete the selection |
 
 All of these except Esc can be rebound in Settings > Rebind Keys. Ctrl+0, Ctrl++, Ctrl+Shift++ and the
 Ctrl+arrow keys need a terminal that reports modified keys (Kitty, WezTerm, foot, Windows Terminal, iTerm2 with
 "report modifiers", ...). On a US keyboard Ctrl++ is Ctrl+Shift+=; rebind Add chapter there.
 In some terminals Backspace sends the same code as Ctrl+H; rebind Help if Backspace opens it.
 
+Plain Left/Right with a selection jump to its start/end; any other movement clears it.
+Ctrl+Z / Ctrl+Y undo and redo selection edits (a replace is one undo step).
+
 Removed: the "Reload project" action (use File > Open Project...).
+
+### Clipboard
+
+Copy and cut fill Wordterm's own clipboard, so Ctrl+V pastes between scenes and projects, and they also send the
+text to the system clipboard through the terminal (OSC 52). Kitty, WezTerm, foot and Windows Terminal accept that;
+iTerm2 needs "Applications in terminal may access clipboard" enabled; macOS Terminal.app does not support it; inside
+tmux you need `set -g set-clipboard on`. Terminals do not let programs read the system clipboard, so to paste text
+from other programs use your terminal's own paste shortcut (Ctrl+Shift+V, or Cmd+V on macOS). That text replaces
+the selection like any other paste.
+
+The built-in help project is read-only, but you can select and copy from it.
+
 
 ### Menus
 

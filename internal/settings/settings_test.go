@@ -22,12 +22,12 @@ func TestDefaults(t *testing.T) {
 
 func TestSetKeyRules(t *testing.T) {
 	s := Default()
-	for _, c := range []struct{ id, key string }{{"save", "ctrl+h"}, {"save", "esc"}, {"save", "a"}, {"add_scene", "up"}} {
+	for _, c := range []struct{ id, key string }{{"save", "ctrl+h"}, {"save", "esc"}, {"save", "a"}, {"add_scene", "up"}, {"save", "ctrl+c"}, {"quit", "ctrl+v"}, {"help", "shift+left"}} {
 		if s.SetKey(c.id, c.key) == nil {
 			t.Errorf("SetKey(%s,%s) should fail", c.id, c.key)
 		}
 	}
-	if err := s.SetKey("save", "ctrl+x"); err != nil {
+	if err := s.SetKey("save", "ctrl+k"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetKey("switch_pane", "tab"); err != nil {

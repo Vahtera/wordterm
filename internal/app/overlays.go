@@ -21,7 +21,10 @@ func (m Model) helpLines() []string {
 		fmt.Sprintf("%-10s %s", "Arrows", "Move cursor / navigate tree"),
 		fmt.Sprintf("%-10s %s", "Enter", "Open scene / toggle chapter"),
 		fmt.Sprintf("%-10s %s", "Ctrl+Z/Y", "Undo / redo"),
-		fmt.Sprintf("%-10s %s", "Ctrl+C", "Quit (fixed)"),
+		fmt.Sprintf("%-10s %s", "Shift+arrow", "Select (Home/End/PgUp/PgDn too)"),
+		fmt.Sprintf("%-10s %s", "Ctrl+Left/Right", "Word by word (+Shift: select)"),
+		fmt.Sprintf("%-10s %s", "Ctrl+A", "Select all"),
+		fmt.Sprintf("%-10s %s", "Ctrl+C/X/V", "Copy / cut / paste"),
 		"", "Start writing: Esc > File > New Project...")
 }
 

@@ -62,6 +62,7 @@ type Model struct {
 	theme        ui.Theme // colors; the zero value = terminal colors
 	themeSel     *themeState
 	helpTop      int // first visible line of the help overlay
+	clip         string // Wordterm's own clipboard (Ctrl+C / Ctrl+X / Ctrl+V)
 	browse       *browseState // File > Open Project... folder browser
 	screenwriter bool
 	prevFocus    Focus
@@ -336,9 +337,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.msg = ""
 		k := keyName(msg)
-		if k == "ctrl+c" {
-			return m, m.requestQuit()
-		}
 		switch {
 		case m.rebind != nil:
 			m.rebindKey(k)
@@ -370,11 +368,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) editorKey(msg tea.KeyPressMsg) {
+func (m *Model) editorKey(msg tea.KeyPressMsg) tea.Cmd {
 	ed, k := m.ed, msg.String()
 	if m.welcome && isEditKey(msg, k) {
 		m.offerNewProject()
-		return
+		return nil
 	}
 	switch k {
 	case "left":
@@ -393,6 +391,50 @@ func (m *Model) editorKey(msg tea.KeyPressMsg) {
 		ed.PageUp()
 	case "pgdown":
 		ed.PageDown()
+	case "shift+left":
+		ed.SelectLeft()
+	case "shift+right":
+		ed.SelectRight()
+	case "shift+up":
+		ed.SelectUp()
+	case "shift+down":
+		ed.SelectDown()
+	case "shift+home":
+		ed.SelectHome()
+	case "shift+end":
+		ed.SelectEnd()
+	case "shift+pgup":
+		ed.SelectPageUp()
+	case "shift+pgdown":
+		ed.SelectPageDown()
+	case "ctrl+left":
+		ed.WordLeft()
+	case "ctrl+right":
+		ed.WordRight()
+	case "ctrl+shift+left":
+		ed.SelectWordLeft()
+	case "ctrl+shift+right":
+		ed.SelectWordRight()
+	case "ctrl+a":
+		ed.SelectAll()
+	case "ctrl+c":
+		if t := ed.Copy(); t != "" {
+			m.clip, m.msg = t, "Copied"
+			return clipboardCmd(t)
+		}
+		m.msg = "Nothing selected"
+	case "ctrl+x":
+		if t := ed.Cut(); t != "" {
+			m.clip, m.msg = t, "Cut"
+			return clipboardCmd(t)
+		}
+		m.msg = "Nothing selected"
+	case "ctrl+v":
+		if m.clip == "" {
+			m.msg = "Nothing to paste here (use your terminal's paste key for text from other programs)"
+			return nil
+		}
+		ed.Insert(m.clip)
 	case "enter":
 		ed.Insert("\n")
 	case "backspace":
@@ -409,6 +451,7 @@ func (m *Model) editorKey(msg tea.KeyPressMsg) {
 			ed.Insert(t)
 		}
 	}
+	return nil
 }
 
 func (m *Model) navKey(msg tea.KeyPressMsg) {

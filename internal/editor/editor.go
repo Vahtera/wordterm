@@ -5,6 +5,8 @@ package editor
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/rivo/uniseg"
@@ -36,9 +38,18 @@ type Editor struct {
 	left        int  // first visible display column when wrap is off
 	undo, redo  []edit
 	dirty       bool
+	anchor      pos  // the fixed end of the selection (the cursor is the other end)
+	sel         bool // a selection may be active; see selection()
 }
 
-var cursorStyle = lipgloss.NewStyle().Reverse(true)
+var (
+	cursorStyle   = lipgloss.NewStyle().Reverse(true)
+	selectedStyle = lipgloss.NewStyle().Reverse(true)
+	// While text is selected the cursor is drawn underlined, so it stays visible
+	// next to (or inside) the reversed selection.
+	cursorSelStyle   = lipgloss.NewStyle().Underline(true)
+	cursorInSelStyle = lipgloss.NewStyle().Reverse(true).Underline(true)
+)
 
 func clusters(s string) []string {
 	var out []string
@@ -240,9 +251,35 @@ func (e *Editor) Centered(focused bool) []string {
 	return out
 }
 
+// cell draws one cluster, with the cursor and the selection highlight.
+func (e *Editor) cell(r, i int, c string, focused bool, a, b pos, sel bool) string {
+	if c == "\t" {
+		c = "    "
+	}
+	p := pos{r, i}
+	inSel := sel && !less(p, a) && less(p, b)
+	switch isCur := focused && e.cur == p; {
+	case isCur && sel && inSel:
+		return cursorInSelStyle.Render(c)
+	case isCur && sel:
+		return cursorSelStyle.Render(c)
+	case isCur:
+		return cursorStyle.Render(c)
+	case inSel:
+		return selectedStyle.Render(c)
+	}
+	return c
+}
+
 func (e *Editor) renderRow(r, s int, focused bool) string {
 	cl := e.lines[r].cl
 	start, end := e.segs(r)[s], e.segEnd(r, s)
+	a, b, sel := e.selection()
+	// the cell after the last character stands for the cursor or a selected line break
+	endCell := func() bool {
+		p := pos{r, end}
+		return (focused && e.cur == p) || (sel && !less(p, a) && less(p, b))
+	}
 	var sb strings.Builder
 	if !e.wrap {
 		x, clipped := 0, false
@@ -253,40 +290,27 @@ func (e *Editor) renderRow(r, s int, focused bool) string {
 			case x-e.left+cw > e.w:
 				clipped = true
 			default:
-				if c == "\t" {
-					c = "    "
-				}
-				if focused && e.cur == (pos{r, i}) {
-					c = cursorStyle.Render(c)
-				}
-				sb.WriteString(c)
+				sb.WriteString(e.cell(r, i, c, focused, a, b, sel))
 			}
 			x += cw
 		}
-		if focused && !clipped && e.cur == (pos{r, end}) && x-e.left < e.w {
-			sb.WriteString(cursorStyle.Render(" "))
+		if !clipped && x-e.left < e.w && endCell() {
+			sb.WriteString(e.cell(r, end, " ", focused, a, b, sel))
 		}
 		return sb.String()
 	}
 	for i := start; i < end; i++ {
-		c := cl[i]
-		if c == "\t" {
-			c = "    "
-		}
-		if focused && e.cur == (pos{r, i}) {
-			c = cursorStyle.Render(c)
-		}
-		sb.WriteString(c)
+		sb.WriteString(e.cell(r, i, cl[i], focused, a, b, sel))
 	}
-	if focused && e.cur == (pos{r, end}) && s == len(e.segs(r))-1 {
-		sb.WriteString(cursorStyle.Render(" "))
+	if s == len(e.segs(r))-1 && endCell() {
+		sb.WriteString(e.cell(r, end, " ", focused, a, b, sel))
 	}
 	return sb.String()
 }
 
 // ---- cursor movement ----
 
-func (e *Editor) Left() {
+func (e *Editor) back() {
 	switch {
 	case e.cur.c > 0:
 		e.cur.c--
@@ -294,10 +318,9 @@ func (e *Editor) Left() {
 		e.cur.r--
 		e.cur.c = len(e.lines[e.cur.r].cl)
 	}
-	e.settle()
 }
 
-func (e *Editor) Right() {
+func (e *Editor) fwd() {
 	switch {
 	case e.cur.c < len(e.lines[e.cur.r].cl):
 		e.cur.c++
@@ -305,7 +328,37 @@ func (e *Editor) Right() {
 		e.cur.r++
 		e.cur.c = 0
 	}
+}
+
+func (e *Editor) stepLeft()  { e.back(); e.settle() }
+func (e *Editor) stepRight() { e.fwd(); e.settle() }
+
+// collapse ends a selection by putting the cursor at its start or end.
+// It reports whether there was a selection.
+func (e *Editor) collapse(toStart bool) bool {
+	a, b, ok := e.selection()
+	e.sel = false
+	if !ok {
+		return false
+	}
+	e.cur = b
+	if toStart {
+		e.cur = a
+	}
 	e.settle()
+	return true
+}
+
+func (e *Editor) Left() {
+	if !e.collapse(true) {
+		e.stepLeft()
+	}
+}
+
+func (e *Editor) Right() {
+	if !e.collapse(false) {
+		e.stepRight()
+	}
 }
 
 func (e *Editor) moveVert(d int) {
@@ -338,10 +391,10 @@ func (e *Editor) moveVert(d int) {
 	e.fixScroll()
 }
 
-func (e *Editor) Up()       { e.moveVert(-1) }
-func (e *Editor) Down()     { e.moveVert(1) }
-func (e *Editor) PageUp()   { e.page(-1) }
-func (e *Editor) PageDown() { e.page(1) }
+func (e *Editor) Up()       { e.sel = false; e.moveVert(-1) }
+func (e *Editor) Down()     { e.sel = false; e.moveVert(1) }
+func (e *Editor) PageUp()   { e.sel = false; e.page(-1) }
+func (e *Editor) PageDown() { e.sel = false; e.page(1) }
 
 func (e *Editor) page(d int) {
 	for i := 0; i < e.h; i++ {
@@ -349,12 +402,15 @@ func (e *Editor) page(d int) {
 	}
 }
 
-func (e *Editor) Home() {
+func (e *Editor) Home() { e.sel = false; e.home() }
+func (e *Editor) End()  { e.sel = false; e.lineEnd() }
+
+func (e *Editor) home() {
 	e.cur.c = e.segs(e.cur.r)[e.segOf(e.cur.r, e.cur.c)]
 	e.settle()
 }
 
-func (e *Editor) End() {
+func (e *Editor) lineEnd() {
 	s := e.segOf(e.cur.r, e.cur.c)
 	end := e.segEnd(e.cur.r, s)
 	if s+1 < len(e.segs(e.cur.r)) {
@@ -379,12 +435,21 @@ func sanitize(s string) string {
 
 // Insert inserts text (typed or pasted) at the cursor.
 func (e *Editor) Insert(s string) {
-	if s = sanitize(s); s != "" {
-		e.do(edit{at: e.cur, ins: s, before: e.cur})
+	s = sanitize(s)
+	if s == "" {
+		return
 	}
+	if a, b, ok := e.selection(); ok { // typing or pasting over a selection replaces it
+		e.do(edit{at: a, del: e.textOf(a, b), delEnd: b, ins: s, before: e.cur})
+		return
+	}
+	e.do(edit{at: e.cur, ins: s, before: e.cur})
 }
 
 func (e *Editor) Backspace() {
+	if e.deleteSelection() {
+		return
+	}
 	from := e.cur
 	switch {
 	case e.cur.c > 0:
@@ -398,6 +463,9 @@ func (e *Editor) Backspace() {
 }
 
 func (e *Editor) Delete() {
+	if e.deleteSelection() {
+		return
+	}
 	to := e.cur
 	switch {
 	case e.cur.c < len(e.lines[e.cur.r].cl):
@@ -445,7 +513,7 @@ func (e *Editor) run(ed *edit) {
 	if ed.ins != "" {
 		ed.insEnd = e.insertAt(ed.at, ed.ins)
 	}
-	e.cur, e.dirty = ed.insEnd, true
+	e.cur, e.dirty, e.sel = ed.insEnd, true, false
 	e.settle()
 }
 
@@ -463,7 +531,7 @@ func (e *Editor) Undo() {
 		e.insertAt(ed.at, ed.del)
 	}
 	e.redo = append(e.redo, ed)
-	e.cur, e.dirty = ed.before, true
+	e.cur, e.dirty, e.sel = ed.before, true, false
 	e.settle()
 }
 
@@ -529,4 +597,127 @@ func (e *Editor) insertAt(at pos, s string) pos {
 	nl = append(nl, &line{cl: append(lastCl, tail...)})
 	e.lines = append(e.lines[:at.r+1], append(nl, e.lines[at.r+1:]...)...)
 	return end
+}
+
+// ---- selection, word movement and the clipboard ----
+
+func less(a, b pos) bool { return a.r < b.r || (a.r == b.r && a.c < b.c) }
+
+// selection returns the selected range in document order; ok is false when
+// nothing is selected.
+func (e *Editor) selection() (a, b pos, ok bool) {
+	if !e.sel || e.anchor == e.cur {
+		return pos{}, pos{}, false
+	}
+	a, b = e.anchor, e.cur
+	if less(b, a) {
+		a, b = b, a
+	}
+	return a, b, true
+}
+
+func (e *Editor) HasSelection() bool { _, _, ok := e.selection(); return ok }
+
+// extend runs a cursor movement while keeping (or starting) a selection.
+func (e *Editor) extend(move func()) {
+	if !e.sel {
+		e.anchor, e.sel = e.cur, true
+	}
+	move()
+	if e.anchor == e.cur {
+		e.sel = false
+	}
+}
+
+func (e *Editor) SelectLeft()     { e.extend(e.stepLeft) }
+func (e *Editor) SelectRight()    { e.extend(e.stepRight) }
+func (e *Editor) SelectUp()       { e.extend(func() { e.moveVert(-1) }) }
+func (e *Editor) SelectDown()     { e.extend(func() { e.moveVert(1) }) }
+func (e *Editor) SelectPageUp()   { e.extend(func() { e.page(-1) }) }
+func (e *Editor) SelectPageDown() { e.extend(func() { e.page(1) }) }
+func (e *Editor) SelectHome()     { e.extend(e.home) }
+func (e *Editor) SelectEnd()      { e.extend(e.lineEnd) }
+
+func (e *Editor) SelectAll() {
+	e.anchor, e.cur = pos{}, e.end()
+	e.sel = e.anchor != e.cur
+	e.settle()
+}
+
+func isWord(c string) bool {
+	r, _ := utf8.DecodeRuneInString(c) // the first rune decides; "" gives RuneError
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+// clusterBefore and clusterAfter return the neighbouring cluster; a line break
+// counts as a space. ok is false at the start or end of the document.
+func (e *Editor) clusterBefore() (string, bool) {
+	switch {
+	case e.cur.c > 0:
+		return e.lines[e.cur.r].cl[e.cur.c-1], true
+	case e.cur.r > 0:
+		return " ", true
+	}
+	return "", false
+}
+
+func (e *Editor) clusterAfter() (string, bool) {
+	switch {
+	case e.cur.c < len(e.lines[e.cur.r].cl):
+		return e.lines[e.cur.r].cl[e.cur.c], true
+	case e.cur.r < len(e.lines)-1:
+		return " ", true
+	}
+	return "", false
+}
+
+// wordLeft moves to the start of the word before the cursor; wordRight to the end of the next one.
+func (e *Editor) wordLeft() {
+	for c, ok := e.clusterBefore(); ok && !isWord(c); c, ok = e.clusterBefore() {
+		e.back()
+	}
+	for c, ok := e.clusterBefore(); ok && isWord(c); c, ok = e.clusterBefore() {
+		e.back()
+	}
+	e.settle()
+}
+
+func (e *Editor) wordRight() {
+	for c, ok := e.clusterAfter(); ok && !isWord(c); c, ok = e.clusterAfter() {
+		e.fwd()
+	}
+	for c, ok := e.clusterAfter(); ok && isWord(c); c, ok = e.clusterAfter() {
+		e.fwd()
+	}
+	e.settle()
+}
+
+func (e *Editor) WordLeft()        { e.sel = false; e.wordLeft() }
+func (e *Editor) WordRight()       { e.sel = false; e.wordRight() }
+func (e *Editor) SelectWordLeft()  { e.extend(e.wordLeft) }
+func (e *Editor) SelectWordRight() { e.extend(e.wordRight) }
+
+// Copy returns the selected text ("" if nothing is selected).
+func (e *Editor) Copy() string {
+	a, b, ok := e.selection()
+	if !ok {
+		return ""
+	}
+	return e.textOf(a, b)
+}
+
+// Cut removes the selected text and returns it ("" if nothing is selected).
+func (e *Editor) Cut() string {
+	text := e.Copy()
+	e.deleteSelection()
+	return text
+}
+
+func (e *Editor) deleteSelection() bool {
+	a, b, ok := e.selection()
+	if !ok {
+		return false
+	}
+	e.do(edit{at: a, del: e.textOf(a, b), delEnd: b, before: e.cur})
+	return true
 }

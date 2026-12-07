@@ -44,3 +44,10 @@ Suggested: Kitty, GNOME Terminal / Konsole, Alacritty, WezTerm, Windows Terminal
 - [ ] Open a nested project from before this change (flat) and a nested one; both load; a flat project is still readable by the previous release.
 - [ ] Tab switches panes; Ctrl+H, Ctrl+S, Ctrl+Q, Ctrl+R, Ctrl+0 work in your terminal.
 - [ ] Narrow navigator: deep names end in an ellipsis; widening it in Settings shows more.
+- [ ] Shift+arrows select across wrapped lines and line breaks; the cursor stays visible (underlined) inside/next to the selection; plain arrows clear it.
+- [ ] Typing, Enter, Backspace, Delete and paste replace/delete a selection; Ctrl+Z restores it in one step.
+- [ ] Ctrl+C / Ctrl+X / Ctrl+V work inside Wordterm; the copied text can be pasted into another program (if the terminal supports OSC 52).
+- [ ] Ctrl+Shift+V / Cmd+V pastes system clipboard text over a selection.
+- [ ] Ctrl+Left/Right and Ctrl+Shift+Left/Right behave in your terminal; Ctrl+A selects everything.
+- [ ] Selections render correctly with word wrap off (long lines scrolling sideways), in Screenwriter Mode and in every theme.
+- [ ] Ctrl+C no longer quits; Ctrl+Q still does.

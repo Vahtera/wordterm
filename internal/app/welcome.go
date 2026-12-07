@@ -86,9 +86,11 @@ func (m *Model) offerNewProject() {
 // isEditKey reports whether a key press would change the text (as opposed to moving the cursor).
 func isEditKey(msg tea.KeyPressMsg, k string) bool {
 	switch k {
-	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
+	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown",
+		"shift+left", "shift+right", "shift+up", "shift+down", "shift+home", "shift+end", "shift+pgup", "shift+pgdown",
+		"ctrl+left", "ctrl+right", "ctrl+shift+left", "ctrl+shift+right", "ctrl+a", "ctrl+c":
 		return false
-	case "enter", "backspace", "delete", "ctrl+z", "ctrl+y":
+	case "enter", "backspace", "delete", "ctrl+z", "ctrl+y", "ctrl+x", "ctrl+v":
 		return true
 	}
 	t := msg.Key().Text

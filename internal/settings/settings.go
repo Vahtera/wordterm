@@ -47,7 +47,11 @@ var legacyDefaults = map[string]string{
 // Keys that always keep their editing/navigation meaning.
 var reserved = map[string]bool{"up": true, "down": true, "left": true, "right": true, "enter": true,
 	"backspace": true, "delete": true, "home": true, "end": true, "pgup": true, "pgdown": true,
-	"shift+tab": true, "ctrl+z": true, "ctrl+y": true, "ctrl+c": true}
+	"shift+tab": true, "ctrl+z": true, "ctrl+y": true,
+	"ctrl+a": true, "ctrl+c": true, "ctrl+x": true, "ctrl+v": true,
+	"shift+left": true, "shift+right": true, "shift+up": true, "shift+down": true,
+	"shift+home": true, "shift+end": true, "shift+pgup": true, "shift+pgdown": true,
+	"ctrl+shift+left": true, "ctrl+shift+right": true}
 
 // ThemeColors names a color for each part of the screen: a palette name such as
 // "dark_blue", a hex value such as "#336699", or "default" for the terminal's own color.

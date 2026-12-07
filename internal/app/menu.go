@@ -181,7 +181,7 @@ func (m *Model) dispatch(msg tea.KeyPressMsg, k string) tea.Cmd {
 	if m.focus == FocusNavigator {
 		m.navKey(msg)
 	} else if m.hasScene() {
-		m.editorKey(msg)
+		return m.editorKey(msg)
 	}
 	return nil
 }
