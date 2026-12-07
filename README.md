@@ -210,7 +210,7 @@ A config file that cannot be parsed is renamed to `config.toml.broken` and defau
   can shift the cursor on those lines.
 - Open Project cannot switch between drive letters on Windows.
 - Autosave interval is set in the config file, not in a menu.
-- Developed and tested on Fedora (KDE) with Kitty. Other systems and terminals follow the checklist in TESTING.md.
+- Developed and tested on Fedora and PikaOS (KDE) with Kitty. Other systems and terminals follow the checklist in TESTING.md.
 
 ## Development
 
