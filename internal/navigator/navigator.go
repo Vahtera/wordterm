@@ -33,14 +33,14 @@ type row struct {
 }
 
 type Navigator struct {
-	collapsed map[string]bool // chapter paths
+	expanded map[string]bool // chapters that are open; every other chapter is closed
 	sel       Item
 	idx, top  int
 }
 
 var selStyle = lipgloss.NewStyle().Reverse(true) // inverted colours, works on any theme
 
-func New() *Navigator { return &Navigator{collapsed: map[string]bool{}} }
+func New() *Navigator { return &Navigator{expanded: map[string]bool{}} }
 
 // rows lists the visible rows, depth first. Every nesting level adds two columns.
 func (n *Navigator) rows(m *project.Meta) []row {
@@ -58,7 +58,7 @@ func (n *Navigator) rows(m *project.Meta) []row {
 			}
 			p := project.JoinPath(path, k.Name)
 			rows = append(rows, row{item: Item{Kind: Chapter, Chapter: p}, depth: depth, prefix: guide + branch, name: k.Name})
-			if !n.collapsed[p] {
+			if n.expanded[p] {
 				walk(k.Kids, p, next, depth+1)
 			}
 		}
@@ -86,22 +86,28 @@ func (n *Navigator) fix(m *project.Meta) []row {
 
 func (n *Navigator) Selected(m *project.Meta) Item { n.fix(m); return n.sel }
 func (n *Navigator) Select(it Item)                { n.sel = it }
-func (n *Navigator) Toggle(chapter string)         { n.collapsed[chapter] = !n.collapsed[chapter] }
+func (n *Navigator) Toggle(chapter string) {
+	if n.expanded[chapter] {
+		delete(n.expanded, chapter)
+	} else {
+		n.expanded[chapter] = true
+	}
+}
 
 // Expand opens the chapter at path and all chapters above it, so it is visible.
 func (n *Navigator) Expand(path string) {
 	for p := path; p != ""; p = project.ParentPath(p) {
-		delete(n.collapsed, p)
+		n.expanded[p] = true
 	}
 }
 
 // RenamePath keeps expansion and selection state when the chapter at old was
 // renamed or moved to nw (everything below it follows).
 func (n *Navigator) RenamePath(old, nw string) {
-	for p := range n.collapsed {
+	for p := range n.expanded {
 		if r := project.Rebase(p, old, nw); r != p {
-			delete(n.collapsed, p)
-			n.collapsed[r] = true
+			delete(n.expanded, p)
+			n.expanded[r] = true
 		}
 	}
 	n.sel.Chapter = project.Rebase(n.sel.Chapter, old, nw)
@@ -131,8 +137,8 @@ func (n *Navigator) Left(m *project.Meta) {
 		n.sel = Item{Kind: Chapter, Chapter: n.sel.Chapter}
 	case Chapter:
 		switch {
-		case !n.collapsed[n.sel.Chapter]:
-			n.collapsed[n.sel.Chapter] = true
+		case n.expanded[n.sel.Chapter]:
+			delete(n.expanded, n.sel.Chapter)
 		case project.ParentPath(n.sel.Chapter) == "":
 			n.sel = Item{Kind: Root}
 		default:
@@ -152,8 +158,8 @@ func (n *Navigator) Right(m *project.Meta) {
 	case Root:
 		n.sel = next.item
 	case Chapter:
-		if n.collapsed[n.sel.Chapter] {
-			delete(n.collapsed, n.sel.Chapter)
+		if !n.expanded[n.sel.Chapter] {
+			n.expanded[n.sel.Chapter] = true
 		} else if next.depth > rows[n.idx].depth {
 			n.sel = next.item
 		}
@@ -165,9 +171,9 @@ func (n *Navigator) label(r row, open project.SceneRef) string {
 	case Root:
 		return r.name
 	case Chapter:
-		mark := "▾ "
-		if n.collapsed[r.item.Chapter] {
-			mark = "▸ "
+		mark := "▸ "
+		if n.expanded[r.item.Chapter] {
+			mark = "▾ "
 		}
 		return r.prefix + mark + r.name
 	}

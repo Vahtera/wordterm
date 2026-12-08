@@ -19,34 +19,34 @@ func tree() *project.Meta {
 
 func TestNestedKeyboardTree(t *testing.T) {
 	m, n := tree(), New()
-	if got := len(n.rows(m)); got != 7 { // P, A, a1, A1, x, B, b1
+	if got := len(n.rows(m)); got != 3 { // chapters start closed: P, A, B
 		t.Fatalf("rows = %d", got)
 	}
-	n.Down(m) // A
-	n.Left(m) // collapse A
-	if got := len(n.rows(m)); got != 4 {
-		t.Fatalf("collapsed rows = %d", got)
+	n.Down(m)                            // A
+	n.Right(m)                           // open A
+	if got := len(n.rows(m)); got != 5 { // P, A, a1, A1, B
+		t.Fatalf("rows = %d", got)
 	}
-	n.Right(m) // expand
 	n.Right(m) // first child
 	if n.sel != (Item{Scene, "A", "a1"}) {
 		t.Fatalf("sel = %+v", n.sel)
 	}
-	n.Down(m) // sub-chapter A/A1
+	n.Down(m) // sub-chapter A/A1 (closed)
 	if n.sel != (Item{Kind: Chapter, Chapter: "A/A1"}) {
 		t.Fatalf("sel = %+v", n.sel)
 	}
+	n.Right(m) // open it
 	n.Right(m) // first child of the sub-chapter
 	if n.sel != (Item{Scene, "A/A1", "x"}) {
 		t.Fatalf("sel = %+v", n.sel)
 	}
 	n.Left(m) // up to the sub-chapter
-	n.Left(m) // collapse it
-	n.Left(m) // collapsed: up to A
+	n.Left(m) // close it
+	n.Left(m) // closed: up to A
 	if n.sel != (Item{Kind: Chapter, Chapter: "A"}) {
 		t.Fatalf("sel = %+v", n.sel)
 	}
-	n.Left(m) // collapse A
+	n.Left(m) // close A
 	n.Left(m) // up to the project row
 	if n.sel.Kind != Root {
 		t.Fatalf("sel = %+v", n.sel)
@@ -55,22 +55,25 @@ func TestNestedKeyboardTree(t *testing.T) {
 
 func TestExpandAndRenameKeepState(t *testing.T) {
 	n := New()
-	n.Toggle("A")
-	n.Toggle("A/A1")
 	n.Expand("A/A1") // opens the chain above it too
-	if n.collapsed["A"] || n.collapsed["A/A1"] {
-		t.Fatalf("collapsed = %v", n.collapsed)
+	if !n.expanded["A"] || !n.expanded["A/A1"] {
+		t.Fatalf("expanded = %v", n.expanded)
+	}
+	n.Toggle("A/A1") // closed again
+	if n.expanded["A/A1"] {
+		t.Fatalf("expanded = %v", n.expanded)
 	}
 	n.Toggle("A/A1")
 	n.RenamePath("A", "Z")
-	if !n.collapsed["Z/A1"] || n.collapsed["A/A1"] {
-		t.Fatalf("collapsed = %v", n.collapsed)
+	if !n.expanded["Z"] || !n.expanded["Z/A1"] || n.expanded["A"] || n.expanded["A/A1"] {
+		t.Fatalf("expanded = %v", n.expanded)
 	}
 }
 
 func TestSelectionSurvivesDeletion(t *testing.T) {
 	m := &project.Meta{Name: "P", Chapters: []project.Node{project.NewChapter("A", project.NewScene("a1"), project.NewScene("a2"))}}
 	n := New()
+	n.Expand("A")
 	n.Select(Item{Scene, "A", "a2"})
 	n.Selected(m)
 	m.Chapters[0].Kids = []project.Node{project.NewScene("a1")}
@@ -83,8 +86,11 @@ func TestLinesAreFixedWidthAndLongNamesAreCut(t *testing.T) {
 	m := tree()
 	m.Chapters[0].Kids[1].Kids[0].Name = "AVeryLongSceneNameIndeed"
 	m.Chapters[0].Kids[1].Kids[0].File = "AVeryLongSceneNameIndeed"
-	lines := New().Lines(m, project.SceneRef{}, 14, 10)
-	if len(lines) != 7 {
+	n := New()
+	n.Expand("A/A1")
+	lines := n.Lines(m, project.SceneRef{}, 14, 10)
+	// P, A (expanded), a1, A1 (expanded), very-long-scene, B (collapsed) = 6 lines
+	if len(lines) != 6 {
 		t.Fatalf("lines = %d", len(lines))
 	}
 	cut := false
