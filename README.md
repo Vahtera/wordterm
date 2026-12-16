@@ -34,9 +34,14 @@ From a checkout:
     ./build.sh --native         # only this machine
     .\build.ps1                 # same as build.sh, for PowerShell
 
-`dist/` then holds `wordterm-{linux,windows,darwin}-{amd64,arm64}[.exe]` and `SHA256SUMS`.
-Copy the file for your system anywhere on your PATH. No other files are needed.
-`VERSION=1.2.3 ./build.sh` stamps the version shown in Help > About.
+`dist/` then holds `wordterm-{linux,windows,darwin}-{amd64,arm64}[.exe]`, `wordterm-linux-{386,arm}`, and `SHA256SUMS`. Copy the file for your system anywhere on your `PATH`. No other files are needed. `VERSION=1.2.3 ./build.sh` stamps the version shown in **Help > About**.
+
+> **Mobile & Legacy Hardware:**
+> - **Android (Termux):** Use `wordterm-linux-arm64` (or `wordterm-linux-arm` on older 32-bit devices).
+> - **iOS / iPadOS (iSH):** Use `wordterm-linux-386`.
+> - **32-bit Linux (e.g., antiX / Pentium+):** `wordterm-linux-386` is compiled with `GO386=softfloat` and runs without SSE2.
+> - Best used in landscape mode with a hardware keyboard; rebind any `Ctrl+` chords your terminal intercepts in **Settings > Rebind Keys**.
+
 
 Dependencies: bubbletea v2, lipgloss v2, charmbracelet/x/ansi, rivo/uniseg, BurntSushi/toml.
 If you start from a fresh checkout without `go.mod`: `go mod init github.com/Vahtera/wordterm`, then
