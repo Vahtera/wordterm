@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
+MODULE="$(go list -m)"
 TARGETS=(
   linux/amd64
   linux/arm64
@@ -37,8 +38,9 @@ for t in "${TARGETS[@]}"; do
   [[ "$arch" == "386" ]] && extra_env+=(GO386=softfloat)
   [[ "$arch" == "arm" ]] && extra_env+=(GOARM=6)
 
-  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" "${extra_env[@]}" \
-    go build -trimpath -ldflags "-s -w -X https://github.com{VERSION}" -o "$out" .
+  env CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" "${extra_env[@]}" \
+    go build -trimpath -ldflags "-s -w -X ${MODULE}/internal/app.Version=${VERSION}" -o "$out" .
+
 done
 
 ( cd dist && { sha256sum wordterm-* 2>/dev/null || shasum -a 256 wordterm-*; } > SHA256SUMS )
