@@ -185,10 +185,10 @@ func validateKids(kids []Node, path string, root bool) error {
 		if root {
 			return fmt.Errorf("scene %q must be inside a chapter", n.Name)
 		}
-		if err := ValidateName(n.Name); err != nil {
+		if err := ValidateDisplayName(n.Name); err != nil {
 			return fmt.Errorf("scene in %q: %w", path, err)
 		}
-		if err := ValidateName(n.File); err != nil {
+		if err := ValidateSceneFile(n.File); err != nil {
 			return fmt.Errorf("scene file in %q: %w", path, err)
 		}
 		if k := strings.ToLower(n.File); files[k] {

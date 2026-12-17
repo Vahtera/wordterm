@@ -48,7 +48,7 @@ func (p *Project) chapterNameFree(kids []Node, name string, except int) error {
 // sceneNameFree checks a new display name; display names stay unique per
 // chapter when adding or renaming (only moves may create look-alikes).
 func (p *Project) sceneNameFree(kids []Node, name string, except int) error {
-	if err := ValidateName(name); err != nil {
+	if err := ValidateDisplayName(name); err != nil {
 		return err
 	}
 	for i, k := range kids {
@@ -136,7 +136,7 @@ func (p *Project) AddScene(chapter string, at int, name string) (SceneRef, error
 	if err := p.sceneNameFree(*kids, name, -1); err != nil {
 		return SceneRef{}, err
 	}
-	ref := SceneRef{chapter, p.freeFile(chapter, *kids, name, -1)}
+	ref := SceneRef{chapter, p.freeFile(chapter, *kids, FileStem(name), -1)}
 	path := SceneFile(p.Root, ref)
 	if err := storage.WriteFileAtomic(path, nil, 0o644); err != nil {
 		return SceneRef{}, err
@@ -214,7 +214,7 @@ func (p *Project) renameScene(old SceneRef, name string) (SceneRef, error) {
 	if err := p.sceneNameFree(*kids, name, si); err != nil {
 		return old, err
 	}
-	nw := SceneRef{old.Chapter, p.freeFile(old.Chapter, *kids, name, si)}
+	nw := SceneRef{old.Chapter, p.freeFile(old.Chapter, *kids, FileStem(name), si)}
 	if nw != old {
 		if err := os.Rename(SceneFile(p.Root, old), SceneFile(p.Root, nw)); err != nil {
 			return old, err
@@ -348,7 +348,7 @@ func (p *Project) move(ref SceneRef, dstParent string, dstIndex int) (SceneRef, 
 	} else {
 		// A name clash in the target chapter is allowed: the file gets a suffix
 		// (Intro_2.txt) while the scene keeps its name in the metadata.
-		node.File = p.freeFile(dstParent, *p.Meta.kids(dstParent), node.Name, -1)
+		node.File = p.freeFile(dstParent, *p.Meta.kids(dstParent), FileStem(node.Name), -1)
 		newRef = SceneRef{dstParent, node.File}
 		from, to := SceneFile(p.Root, ref), SceneFile(p.Root, newRef)
 		if err := os.Rename(from, to); err != nil {
