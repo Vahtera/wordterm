@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,7 +29,62 @@ func (m *Model) askSave() {
 }
 
 func (m *Model) exportMarkdown() tea.Cmd {
-	// Implementation for exporting as Markdown
+	if m.flush() != nil {
+		return nil
+	}
+
+	defaultPath := m.proj.Meta.Name + ".md"
+	if m.cfg.DefaultSavePath != "" {
+		defaultPath = filepath.Join(m.cfg.DefaultSavePath, defaultPath)
+	}
+
+	m.askText("Export Markdown to:", defaultPath, func(m *Model, outPath string) tea.Cmd {
+		if !strings.HasSuffix(strings.ToLower(outPath), ".md") {
+			outPath += ".md"
+		}
+		md, err := m.proj.ExportMarkdown()
+		if err != nil {
+			return m.fail(err)
+		}
+		if err := storage.WriteFileAtomic(outPath, []byte(md), 0o644); err != nil {
+			return m.fail(err)
+		}
+		m.msg = "Exported to " + outPath
+		return nil
+	})
+	return nil
+}
+
+func (m *Model) exportChapterMarkdown() tea.Cmd {
+	if m.flush() != nil {
+		return nil
+	}
+	it := m.nav.Selected(&m.proj.Meta)
+	if it.Kind == navigator.Root || it.Chapter == "" {
+		m.msg = "Select a chapter or scene in the Navigator first"
+		return nil
+	}
+
+	chapterPath := it.Chapter
+	defaultPath := project.BaseName(chapterPath) + ".md"
+	if m.cfg.DefaultSavePath != "" {
+		defaultPath = filepath.Join(m.cfg.DefaultSavePath, defaultPath)
+	}
+
+	m.askText("Export chapter to:", defaultPath, func(m *Model, outPath string) tea.Cmd {
+		if !strings.HasSuffix(strings.ToLower(outPath), ".md") {
+			outPath += ".md"
+		}
+		md, err := m.proj.ExportChapterMarkdown(chapterPath)
+		if err != nil {
+			return m.fail(err)
+		}
+		if err := storage.WriteFileAtomic(outPath, []byte(md), 0o644); err != nil {
+			return m.fail(err)
+		}
+		m.msg = "Exported chapter to " + outPath
+		return nil
+	})
 	return nil
 }
 
