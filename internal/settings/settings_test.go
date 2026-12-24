@@ -54,7 +54,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, note := Load()
-	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+w" || got.Keys["help"] != "ctrl+h" ||
+	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+w" || got.Keys["help"] != "f1" ||
 		got.DefaultSavePath != "/tmp/books" || got.AuthorName != "A. Writer" || got.Theme != "ocean" {
 		t.Fatalf("note=%q got=%+v", note, got)
 	}
@@ -75,8 +75,9 @@ func TestDefaultKeys(t *testing.T) {
 	}
 }
 
-// A config written by an older version: untouched old defaults move to the new
-// defaults, custom keys stay, "add" becomes "add_scene", and "reload" is dropped.
+// A config written by an older version keeps its stored bindings. The loader
+// cannot distinguish an old default from a deliberate custom choice. The legacy
+// "add" action becomes "add_scene", and removed actions are dropped.
 func TestOldConfigIsMigrated(t *testing.T) {
 	dir := t.TempDir()
 	for _, k := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME"} {
@@ -92,8 +93,56 @@ func TestOldConfigIsMigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, note := Load()
-	if note != "" || got.Keys["help"] != "ctrl+h" || got.Keys["save"] != "ctrl+k" ||
-		got.Keys["add_scene"] != "ctrl+n" || got.Keys["delete"] != "ctrl+-" {
+	if note != "" || got.Keys["help"] != "f1" || got.Keys["save"] != "ctrl+k" ||
+		got.Keys["add_scene"] != "ctrl+n" || got.Keys["delete"] != "-" {
 		t.Fatalf("note=%q keys=%v", note, got.Keys)
+	}
+}
+
+
+func TestUserKeybindingsArePreserved(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME"} {
+		t.Setenv(k, dir)
+	}
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := `[keys]
+add_chapter = "ctrl+mul"
+add_scene = "ctrl+plus"
+delete = "ctrl+minus"
+help = "f1"
+indent = "ctrl+right"
+move_down = "ctrl+down"
+move_up = "ctrl+up"
+outdent = "ctrl+left"
+quit = "ctrl+q"
+rename = "f2"
+save = "ctrl+s"
+screenwriter = "f11"
+switch_pane = "tab"
+`
+	if err := os.WriteFile(path, []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, note := Load()
+	if note != "" {
+		t.Fatalf("unexpected load note: %s", note)
+	}
+	want := map[string]string{
+		"add_chapter": "ctrl+mul", "add_scene": "ctrl+plus", "delete": "ctrl+minus",
+		"help": "f1", "indent": "ctrl+right", "move_down": "ctrl+down",
+		"move_up": "ctrl+up", "outdent": "ctrl+left", "quit": "ctrl+q",
+		"rename": "f2", "save": "ctrl+s", "screenwriter": "f11", "switch_pane": "tab",
+	}
+	for id, key := range want {
+		if got.Keys[id] != key {
+			t.Errorf("%s = %q, want %q", id, got.Keys[id], key)
+		}
 	}
 }

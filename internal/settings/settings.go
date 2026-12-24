@@ -37,13 +37,6 @@ var Actions = []Action{
 	{"delete", "Delete item", "ctrl+-", true},
 }
 
-// Defaults of earlier versions. A stored binding that still equals one of them
-// was never customised, so it moves to the new default instead of being kept.
-var legacyDefaults = map[string]string{
-	"help": "f1", "switch_pane": "f3", "screenwriter": "f11", "save": "f10", "rename": "f2",
-	"move_up": "f5", "move_down": "f6", "add_scene": "+", "delete": "-",
-}
-
 // Keys that always keep their editing/navigation meaning.
 var reserved = map[string]bool{"up": true, "down": true, "left": true, "right": true, "enter": true,
 	"backspace": true, "delete": true, "home": true, "end": true, "pgup": true, "pgdown": true,
@@ -148,7 +141,7 @@ func Load() (Settings, string) {
 	}
 	note := ""
 	for _, a := range Actions {
-		if k, ok := in.Keys[a.ID]; ok && k != a.Default && k != legacyDefaults[a.ID] {
+		if k, ok := in.Keys[a.ID]; ok && k != a.Default {
 			if err := s.SetKey(a.ID, k); err != nil {
 				note = "Ignored key binding for " + a.Label + ": " + err.Error()
 			}
