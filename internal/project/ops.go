@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -34,7 +35,7 @@ func exists(path string) bool {
 }
 
 func (p *Project) chapterNameFree(kids []Node, name string, except int) error {
-	if err := ValidateName(name); err != nil {
+	if err := ValidateChapterName(name); err != nil {
 		return err
 	}
 	for i, k := range kids {
@@ -73,8 +74,31 @@ func (p *Project) freeFile(chapter string, kids []Node, base string, self int) s
 				taken = true
 			}
 		}
-		if !taken && exists(SceneFile(p.Root, SceneRef{chapter, cand})) &&
+		if !taken && exists(filepath.Join(p.ChapterFolder(chapter), cand+".txt")) &&
 			!(self >= 0 && strings.EqualFold(kids[self].File, cand)) {
+			taken = true
+		}
+		if !taken {
+			return cand
+		}
+	}
+}
+
+// freeDir chooses a physical folder name unused by sibling chapters and on disk.
+func (p *Project) freeDir(kids []Node, parentFolder, base string, self int) string {
+	for n := 1; ; n++ {
+		cand := base
+		if n > 1 {
+			cand = fmt.Sprintf("%s_%d", base, n)
+		}
+		taken := false
+		for i, k := range kids {
+			if k.IsChapter && i != self && strings.EqualFold(k.Folder(), cand) {
+				taken = true
+			}
+		}
+		path := filepath.Join(p.Root, filepath.FromSlash(JoinPath(parentFolder, cand)))
+		if !taken && exists(path) && !(self >= 0 && strings.EqualFold(kids[self].Folder(), cand)) {
 			taken = true
 		}
 		if !taken {
@@ -110,7 +134,12 @@ func (p *Project) AddChapter(parent string, at int, name string) (string, error)
 		return "", err
 	}
 	path := JoinPath(parent, name)
-	dir := ChapterDir(p.Root, path)
+	parentFolder, ok := p.Meta.DirPath(parent)
+	if !ok {
+		return "", fmt.Errorf("no chapter %q", parent)
+	}
+	folder := p.freeDir(*kids, parentFolder, FolderNameFor(name), -1)
+	dir := ChapterDir(p.Root, JoinPath(parentFolder, folder))
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -118,7 +147,11 @@ func (p *Project) AddChapter(parent string, at int, name string) (string, error)
 	if at < 0 || at > len(*kids) {
 		at = len(*kids)
 	}
-	*kids = slices.Insert(*kids, at, NewChapter(name))
+	node := NewChapter(name)
+	if folder != name {
+		node.Dir = folder
+	}
+	*kids = slices.Insert(*kids, at, node)
 	if err := p.WriteMeta(); err != nil {
 		restore()
 		os.Remove(dir)
@@ -137,7 +170,7 @@ func (p *Project) AddScene(chapter string, at int, name string) (SceneRef, error
 		return SceneRef{}, err
 	}
 	ref := SceneRef{chapter, p.freeFile(chapter, *kids, FileStem(name), -1)}
-	path := SceneFile(p.Root, ref)
+	path := p.SceneFilePath(ref)
 	if err := storage.WriteFileAtomic(path, nil, 0o644); err != nil {
 		return SceneRef{}, err
 	}
@@ -177,21 +210,37 @@ func (p *Project) renameChapter(ref SceneRef, name string) (SceneRef, error) {
 		return ref, err
 	}
 	nw := SceneRef{Chapter: JoinPath(parent, name)}
-	from, to := ChapterDir(p.Root, ref.Chapter), ChapterDir(p.Root, nw.Chapter)
-	if !strings.EqualFold(old, name) && exists(to) {
-		return ref, fmt.Errorf("%s already exists", to)
+	parentFolder, ok := p.Meta.DirPath(parent)
+	if !ok {
+		return ref, fmt.Errorf("no chapter %q", parent)
 	}
-	if err := os.Rename(from, to); err != nil {
-		return ref, err
+	oldFolder := (*kids)[i].Folder()
+	newFolder := p.freeDir(*kids, parentFolder, FolderNameFor(name), i)
+	from := ChapterDir(p.Root, JoinPath(parentFolder, oldFolder))
+	to := ChapterDir(p.Root, JoinPath(parentFolder, newFolder))
+	renameFolder := newFolder != oldFolder
+	if renameFolder {
+		if !strings.EqualFold(oldFolder, newFolder) && exists(to) {
+			return ref, fmt.Errorf("%s already exists", to)
+		}
+		if err := os.Rename(from, to); err != nil {
+			return ref, err
+		}
 	}
 	restore := p.snapshot()
 	(*kids)[i].Name = name
+	(*kids)[i].Dir = ""
+	if newFolder != name {
+		(*kids)[i].Dir = newFolder
+	}
 	if l := p.Meta.LastOpened; l != nil {
 		l.Chapter = Rebase(l.Chapter, ref.Chapter, nw.Chapter)
 	}
 	if err := p.WriteMeta(); err != nil {
 		restore()
-		os.Rename(to, from)
+		if renameFolder {
+			os.Rename(to, from)
+		}
 		return ref, err
 	}
 	return nw, nil
@@ -216,7 +265,7 @@ func (p *Project) renameScene(old SceneRef, name string) (SceneRef, error) {
 	}
 	nw := SceneRef{old.Chapter, p.freeFile(old.Chapter, *kids, FileStem(name), si)}
 	if nw != old {
-		if err := os.Rename(SceneFile(p.Root, old), SceneFile(p.Root, nw)); err != nil {
+		if err := os.Rename(p.SceneFilePath(old), p.SceneFilePath(nw)); err != nil {
 			return old, err
 		}
 	}
@@ -228,7 +277,7 @@ func (p *Project) renameScene(old SceneRef, name string) (SceneRef, error) {
 	if err := p.WriteMeta(); err != nil {
 		restore()
 		if nw != old {
-			os.Rename(SceneFile(p.Root, nw), SceneFile(p.Root, old))
+			os.Rename(p.SceneFilePath(nw), p.SceneFilePath(old))
 		}
 		return old, err
 	}
@@ -252,7 +301,7 @@ func (p *Project) deleteScene(ref SceneRef) error {
 	if si < 0 {
 		return fmt.Errorf("no scene %q in %q", ref.Scene, ref.Chapter)
 	}
-	path := SceneFile(p.Root, ref)
+	path := p.SceneFilePath(ref)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -282,7 +331,7 @@ func (p *Project) deleteChapter(ref SceneRef) error {
 	if len((*kids)[i].Kids) > 0 {
 		return fmt.Errorf("chapter %q is not empty: delete its contents first", BaseName(ref.Chapter))
 	}
-	dir := ChapterDir(p.Root, ref.Chapter)
+	dir := p.ChapterFolder(ref.Chapter)
 	if err := os.Remove(dir); err != nil { // fails if the folder holds anything
 		return err
 	}
@@ -337,7 +386,17 @@ func (p *Project) move(ref SceneRef, dstParent string, dstIndex int) (SceneRef, 
 			return ref, err
 		}
 		newRef = SceneRef{Chapter: JoinPath(dstParent, node.Name)}
-		from, to := ChapterDir(p.Root, ref.Chapter), ChapterDir(p.Root, newRef.Chapter)
+		dstFolder, ok := p.Meta.DirPath(dstParent)
+		if !ok {
+			return ref, fmt.Errorf("no chapter %q", dstParent)
+		}
+		dstKids := *p.Meta.kids(dstParent)
+		newFolder := p.freeDir(dstKids, dstFolder, node.Folder(), -1)
+		node.Dir = ""
+		if newFolder != node.Name {
+			node.Dir = newFolder
+		}
+		from, to := p.ChapterFolder(ref.Chapter), ChapterDir(p.Root, JoinPath(dstFolder, newFolder))
 		if exists(to) {
 			return ref, fmt.Errorf("%s already exists", to)
 		}
@@ -350,7 +409,7 @@ func (p *Project) move(ref SceneRef, dstParent string, dstIndex int) (SceneRef, 
 		// (Intro_2.txt) while the scene keeps its name in the metadata.
 		node.File = p.freeFile(dstParent, *p.Meta.kids(dstParent), FileStem(node.Name), -1)
 		newRef = SceneRef{dstParent, node.File}
-		from, to := SceneFile(p.Root, ref), SceneFile(p.Root, newRef)
+		from, to := p.SceneFilePath(ref), p.SceneFilePath(newRef)
 		if err := os.Rename(from, to); err != nil {
 			return ref, err
 		}

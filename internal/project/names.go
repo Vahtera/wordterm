@@ -58,6 +58,43 @@ func ValidateDisplayName(n string) error {
 	return nil
 }
 
+// ValidateChapterName checks a chapter's display name. Unlike a folder name,
+// it may contain printable characters such as ? and ", but not "/" because
+// slash separates logical chapter paths.
+func ValidateChapterName(n string) error {
+	if err := ValidateDisplayName(n); err != nil {
+		return err
+	}
+	if strings.Contains(n, "/") {
+		return fmt.Errorf("a chapter name must not contain \"/\"")
+	}
+	return nil
+}
+
+// FolderNameFor derives a portable physical folder name from a chapter display
+// name. It removes characters forbidden by common filesystems.
+func FolderNameFor(displayName string) string {
+	var b strings.Builder
+	for _, r := range displayName {
+		if r < 32 || r == 0x7f || strings.ContainsRune(`<>:"/\\|?*`, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	s := strings.Join(strings.Fields(b.String()), " ")
+	if utf8.RuneCountInString(s) > 100 {
+		s = string([]rune(s)[:100])
+	}
+	s = strings.TrimRight(s, ". ")
+	if s == "" || s == "." || s == ".." {
+		s = "Chapter"
+	}
+	if reserved[strings.ToLower(strings.SplitN(s, ".", 2)[0])] {
+		s += "_"
+	}
+	return s
+}
+
 // ValidateSceneFile checks the file name stem of a scene (".txt" is added to
 // it). Like ValidateName, except that trailing dots are fine.
 func ValidateSceneFile(n string) error {

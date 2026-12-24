@@ -14,8 +14,8 @@ import (
 
 // FormatVersion is the newest project format this build understands.
 // Version 1: chapters contain scenes only. Version 2: chapters may contain
-// other chapters. A project is written as version 1 until it actually uses nesting.
-const FormatVersion = 2
+// other chapters. Version 3: chapter display names may differ from folder names.
+const FormatVersion = 3
 
 // MaxDepth is how many chapter levels may be nested (Windows paths get long).
 const MaxDepth = 5
@@ -37,6 +37,7 @@ type Node struct {
 	IsChapter bool
 	Name      string
 	File      string // scenes only
+	Dir       string // chapters only: folder name when it differs from Name
 	Kids      []Node // chapters only: scenes and sub-chapters, in order
 }
 
@@ -44,6 +45,14 @@ func NewScene(name string) Node { return Node{Name: name, File: name} }
 
 func NewChapter(name string, kids ...Node) Node {
 	return Node{IsChapter: true, Name: name, Kids: kids}
+}
+
+// Folder is the physical directory name of a chapter.
+func (n Node) Folder() string {
+	if n.Dir != "" {
+		return n.Dir
+	}
+	return n.Name
 }
 
 // JSON forms: a scene is a plain string (Name == File) or {"name","file"};
@@ -56,8 +65,9 @@ func (n Node) MarshalJSON() ([]byte, error) {
 		}
 		return json.Marshal(struct {
 			Name     string `json:"name"`
+			Dir      string `json:"dir,omitempty"`
 			Children []Node `json:"children"`
-		}{n.Name, kids})
+		}{n.Name, n.Dir, kids})
 	}
 	if n.File == "" || n.File == n.Name {
 		return json.Marshal(n.Name)
@@ -82,6 +92,7 @@ func (n *Node) UnmarshalJSON(b []byte) error {
 		File     string `json:"file"`
 		Children []Node `json:"children"`
 		Scenes   []Node `json:"scenes"` // version 1 chapters
+		Dir      string `json:"dir"`    // version 3 folder override
 	}
 	if err := json.Unmarshal(b, &o); err != nil {
 		return err
@@ -90,7 +101,10 @@ func (n *Node) UnmarshalJSON(b []byte) error {
 		*n = Node{Name: o.Name, File: o.File}
 		return nil
 	}
-	*n = Node{IsChapter: true, Name: o.Name, Kids: append(o.Children, o.Scenes...)}
+	*n = Node{IsChapter: true, Name: o.Name, Dir: o.Dir, Kids: append(o.Children, o.Scenes...)}
+	if n.Dir == n.Name {
+		n.Dir = ""
+	}
 	return nil
 }
 
@@ -108,7 +122,7 @@ type Meta struct {
 func hasNesting(chapters []Node) bool {
 	for _, c := range chapters {
 		for _, k := range c.Kids {
-			if k.IsChapter {
+			if k.IsChapter || hasNesting(k.Kids) {
 				return true
 			}
 		}
@@ -116,10 +130,21 @@ func hasNesting(chapters []Node) bool {
 	return false
 }
 
-// MarshalJSON writes the old (version 1) layout while nothing is nested, so
-// older Wordterm builds can still open the project, and version 2 otherwise.
+func hasDirs(nodes []Node) bool {
+	for _, n := range nodes {
+		if n.IsChapter && (n.Dir != "" && n.Dir != n.Name || hasDirs(n.Kids)) {
+			return true
+		}
+	}
+	return false
+}
+
+// MarshalJSON writes the oldest layout that can represent the project:
+// version 1 for flat projects, version 2 for nested chapters, and version 3
+// when a chapter's physical folder differs from its display name.
 func (m Meta) MarshalJSON() ([]byte, error) {
-	nested := hasNesting(m.Chapters)
+	dirs := hasDirs(m.Chapters)
+	nested := dirs || hasNesting(m.Chapters)
 	w := struct {
 		Version    int       `json:"format_version"`
 		Name       string    `json:"name"`
@@ -130,6 +155,9 @@ func (m Meta) MarshalJSON() ([]byte, error) {
 	}{Version: 1, Name: m.Name, Author: m.Author, AuthorInfo: m.AuthorInfo, LastOpened: m.LastOpened}
 	if nested {
 		w.Version = 2
+	}
+	if dirs {
+		w.Version = 3
 	}
 	w.Chapters = make([]any, 0, len(m.Chapters))
 	for _, c := range m.Chapters {
@@ -162,11 +190,14 @@ func (m *Meta) Validate() error {
 }
 
 func validateKids(kids []Node, path string, root bool) error {
-	chapters, files := map[string]bool{}, map[string]bool{}
+	chapters, folders, files := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, n := range kids {
 		if n.IsChapter {
-			if err := ValidateName(n.Name); err != nil {
+			if err := ValidateChapterName(n.Name); err != nil {
 				return fmt.Errorf("chapter: %w", err)
+			}
+			if err := ValidateName(n.Folder()); err != nil {
+				return fmt.Errorf("folder of chapter %q: %w", n.Name, err)
 			}
 			p := JoinPath(path, n.Name)
 			if Depth(p) > MaxDepth {
@@ -176,6 +207,11 @@ func validateKids(kids []Node, path string, root bool) error {
 				return fmt.Errorf("duplicate chapter %q", p)
 			} else {
 				chapters[k] = true
+			}
+			if k := strings.ToLower(n.Folder()); folders[k] {
+				return fmt.Errorf("two chapters in %q use the folder %q", path, n.Folder())
+			} else {
+				folders[k] = true
 			}
 			if err := validateKids(n.Kids, p, false); err != nil {
 				return err
@@ -210,6 +246,39 @@ type Project struct {
 // ChapterDir is the folder of the chapter at path ("" = the project folder).
 func ChapterDir(root, path string) string { return filepath.Join(root, filepath.FromSlash(path)) }
 
+// DirPath translates a logical chapter path (display names) into its physical
+// folder path. The empty path denotes the project root.
+func (m *Meta) DirPath(path string) (string, bool) {
+	if path == "" {
+		return "", true
+	}
+	var cur = m.Chapters
+	var out []string
+	for _, seg := range strings.Split(path, "/") {
+		i := indexChapter(cur, seg)
+		if i < 0 {
+			return "", false
+		}
+		out = append(out, cur[i].Folder())
+		cur = cur[i].Kids
+	}
+	return strings.Join(out, "/"), true
+}
+
+// ChapterFolder returns the physical folder for a logical chapter path.
+func (p *Project) ChapterFolder(path string) string {
+	folder, ok := p.Meta.DirPath(path)
+	if !ok {
+		return ChapterDir(p.Root, path)
+	}
+	return ChapterDir(p.Root, folder)
+}
+
+// SceneFilePath returns the physical file for a logical scene reference.
+func (p *Project) SceneFilePath(r SceneRef) string {
+	return filepath.Join(p.ChapterFolder(r.Chapter), r.Scene+".txt")
+}
+
 func SceneFile(root string, r SceneRef) string {
 	return filepath.Join(ChapterDir(root, r.Chapter), r.Scene+".txt")
 }
@@ -240,17 +309,18 @@ func IsProjectDir(dir string) bool {
 	return err == nil
 }
 
-func verifyFiles(root string, kids []Node, path string, missing *[]error) {
+func verifyFiles(root string, kids []Node, logicalPath, folderPath string, missing *[]error) {
 	for _, n := range kids {
 		if n.IsChapter {
-			p := JoinPath(path, n.Name)
-			if st, err := os.Stat(ChapterDir(root, p)); err != nil || !st.IsDir() {
-				*missing = append(*missing, fmt.Errorf("chapter folder missing: %s", p))
+			lp := JoinPath(logicalPath, n.Name)
+			fp := JoinPath(folderPath, n.Folder())
+			if st, err := os.Stat(ChapterDir(root, fp)); err != nil || !st.IsDir() {
+				*missing = append(*missing, fmt.Errorf("chapter folder missing: %s", fp))
 				continue
 			}
-			verifyFiles(root, n.Kids, p, missing)
-		} else if _, err := os.Stat(SceneFile(root, SceneRef{path, n.File})); err != nil {
-			*missing = append(*missing, fmt.Errorf("scene file missing: %s/%s.txt", path, n.File))
+			verifyFiles(root, n.Kids, lp, fp, missing)
+		} else if _, err := os.Stat(filepath.Join(ChapterDir(root, folderPath), n.File+".txt")); err != nil {
+			*missing = append(*missing, fmt.Errorf("scene file missing: %s/%s.txt", folderPath, n.File))
 		}
 	}
 }
@@ -274,7 +344,7 @@ func Load(root string) (*Project, error) {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	var missing []error
-	verifyFiles(root, p.Meta.Chapters, "", &missing)
+	verifyFiles(root, p.Meta.Chapters, "", "", &missing)
 	if err := errors.Join(missing...); err != nil {
 		return nil, err
 	}
@@ -292,7 +362,7 @@ func (p *Project) WriteMeta() error {
 
 // ReadScene returns the text of a scene (must be valid UTF-8).
 func (p *Project) ReadScene(r SceneRef) (string, error) {
-	data, err := os.ReadFile(SceneFile(p.Root, r))
+	data, err := os.ReadFile(p.SceneFilePath(r))
 	if err != nil {
 		return "", err
 	}

@@ -192,7 +192,7 @@ func (m *Model) flush() error {
 	if !m.hasScene() || !m.ed.Dirty() {
 		return nil
 	}
-	err := storage.WriteFileAtomic(project.SceneFile(m.proj.Root, m.cur), []byte(m.ed.Text()), 0o644)
+	err := storage.WriteFileAtomic(m.proj.SceneFilePath(m.cur), []byte(m.ed.Text()), 0o644)
 	if err != nil {
 		m.msg = "Cannot write working copy: " + err.Error()
 		return err
