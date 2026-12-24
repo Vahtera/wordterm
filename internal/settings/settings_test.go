@@ -54,7 +54,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, note := Load()
-	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+w" || got.Keys["help"] != "f1" ||
+	if note != "" || !got.Autosave || got.NavigatorWidth != 20 || got.Keys["save"] != "ctrl+w" || got.Keys["help"] != "ctrl+h" ||
 		got.DefaultSavePath != "/tmp/books" || got.AuthorName != "A. Writer" || got.Theme != "ocean" {
 		t.Fatalf("note=%q got=%+v", note, got)
 	}
@@ -98,7 +98,6 @@ func TestOldConfigIsMigrated(t *testing.T) {
 		t.Fatalf("note=%q keys=%v", note, got.Keys)
 	}
 }
-
 
 func TestUserKeybindingsArePreserved(t *testing.T) {
 	dir := t.TempDir()
