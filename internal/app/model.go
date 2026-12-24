@@ -61,8 +61,8 @@ type Model struct {
 
 	theme        ui.Theme // colors; the zero value = terminal colors
 	themeSel     *themeState
-	helpTop      int // first visible line of the help overlay
-	clip         string // Wordterm's own clipboard (Ctrl+C / Ctrl+X / Ctrl+V)
+	helpTop      int          // first visible line of the help overlay
+	clip         string       // Wordterm's own clipboard (Ctrl+C / Ctrl+X / Ctrl+V)
 	browse       *browseState // File > Open Project... folder browser
 	screenwriter bool
 	prevFocus    Focus
@@ -92,8 +92,8 @@ type prompt struct {
 	text     bool
 	optional bool // text prompt that accepts an empty answer
 	keys     string
-	input []rune
-	done  func(m *Model, answer string) tea.Cmd
+	input    []rune
+	done     func(m *Model, answer string) tea.Cmd
 }
 
 // Discarded reports whether the user chose to discard unsaved changes when quitting.
@@ -749,7 +749,14 @@ func (m Model) applyOverlays(s string) string {
 	case m.overlay == ovAbout:
 		return center(m.aboutBox())
 	case m.menu != nil:
-		return ui.Overlay(s, m.menuBox(), 0, 0)
+		mainBox := m.menuBox()
+		s = ui.Overlay(s, mainBox, 0, 0)
+		if m.menu.subOpen {
+			subX := lipgloss.Width(mainBox)
+			subY := 1 + m.menu.item // header row + selected item
+			s = ui.Overlay(s, m.subMenuBox(), subX, subY)
+		}
+		return s
 	}
 	return s
 }

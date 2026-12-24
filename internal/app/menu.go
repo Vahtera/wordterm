@@ -38,12 +38,17 @@ func keyName(msg tea.KeyPressMsg) string {
 	return k
 }
 
-type menuState struct{ tab, item int }
+type menuState struct {
+	tab, item int
+	subOpen   bool
+	subItem   int
+}
 
 type menuItem struct {
-	label string
-	sep   bool
-	run   func(m *Model) tea.Cmd
+	label    string
+	sep      bool
+	run      func(m *Model) tea.Cmd
+	children []menuItem
 }
 
 type menuTab struct {
@@ -61,6 +66,11 @@ func (m Model) menus() []menuTab {
 			{label: "Open Project...", run: (*Model).openProject},
 			{label: "Save", run: do(func(m *Model) { m.askSave() })},
 			{label: "Save As...", run: (*Model).saveAs},
+			{sep: true},
+			{label: "Export", children: []menuItem{
+				{label: "Markdown...", run: (*Model).exportMarkdown},
+				{label: "ePub...", run: (*Model).exportPDF},
+			}},
 			{sep: true},
 			{label: "Quit", run: (*Model).requestQuit},
 		}},
@@ -85,33 +95,73 @@ func (m Model) menus() []menuTab {
 func (m *Model) menuKey(k string) tea.Cmd {
 	tabs, mn := m.menus(), m.menu
 	items := tabs[mn.tab].items
-	step := func(d int) {
-		for i := 0; i < len(items); i++ {
-			mn.item = (mn.item + d + len(items)) % len(items)
-			if !items[mn.item].sep {
-				return
+
+	// Helper function to step through menu items, skipping separators.
+	step := func(list []menuItem, cur, d int) int {
+		for i := 0; i < len(list); i++ {
+			cur = (cur + d + len(list)) % len(list)
+			if !list[cur].sep {
+				return cur
 			}
 		}
+		return cur
 	}
+
+	// 1. Handle submenu navigation keys.
+	if mn.subOpen {
+		kids := items[mn.item].children
+		switch k {
+		case "esc", "left":
+			mn.subOpen = false
+		case "up":
+			mn.subItem = step(kids, mn.subItem, -1)
+		case "down":
+			mn.subItem = step(kids, mn.subItem, 1)
+		case "enter":
+			it := kids[mn.subItem]
+			m.menu = nil
+			if it.run != nil {
+				return it.run(m)
+			}
+		}
+		return nil
+	}
+
+	// 2. Handle menu navigation keys.
 	switch k {
 	case "esc":
 		m.menu = nil
 	case "left":
 		mn.tab, mn.item = (mn.tab+len(tabs)-1)%len(tabs), 0
 	case "right":
-		mn.tab, mn.item = (mn.tab+1)%len(tabs), 0
+		if len(items[mn.item].children) > 0 {
+			mn.subOpen, mn.subItem = true, 0
+		} else {
+			mn.tab, mn.item = (mn.tab+1)%len(tabs), 0
+		}
 	case "up":
-		step(-1)
+		mn.item = step(items, mn.item, -1)
 	case "down":
-		step(1)
+		mn.item = step(items, mn.item, 1)
 	case "enter":
 		it := items[mn.item]
+		if len(it.children) > 0 {
+			mn.subOpen, mn.subItem = true, 0
+			break
+		}
 		m.menu = nil
 		if it.run != nil {
 			return it.run(m)
 		}
 	}
 	return nil
+}
+
+func itemLabel(it menuItem) string {
+	if len(it.children) > 0 {
+		return it.label + " ▶"
+	}
+	return it.label
 }
 
 func (m Model) menuBox() string {
@@ -122,7 +172,7 @@ func (m Model) menuBox() string {
 	}
 	w = hw
 	for _, it := range tabs[mn.tab].items {
-		w = max(w, len([]rune(it.label))+2)
+		w = max(w, len([]rune(itemLabel(it)))+2)
 	}
 	var head strings.Builder
 	for i, t := range tabs {
@@ -139,8 +189,30 @@ func (m Model) menuBox() string {
 			lines = append(lines, strings.Repeat("─", w))
 			continue
 		}
-		row := ui.Pad(" "+it.label, w)
+		row := ui.Pad(" "+itemLabel(it), w)
 		if i == mn.item {
+			row = invert.Render(row)
+		}
+		lines = append(lines, row)
+	}
+	return m.theme.Box(strings.Join(lines, "\n"))
+}
+
+func (m Model) subMenuBox() string {
+	mn := m.menu
+	kids := m.menus()[mn.tab].items[mn.item].children
+	w := 0
+	for _, it := range kids {
+		w = max(w, len([]rune(itemLabel(it)))+2)
+	}
+	var lines []string
+	for i, it := range kids {
+		if it.sep {
+			lines = append(lines, strings.Repeat("─", w))
+			continue
+		}
+		row := ui.Pad(" "+itemLabel(it), w)
+		if i == mn.subItem {
 			row = invert.Render(row)
 		}
 		lines = append(lines, row)

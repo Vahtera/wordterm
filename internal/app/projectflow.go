@@ -27,6 +27,16 @@ func (m *Model) askSave() {
 	})
 }
 
+func (m *Model) exportMarkdown() tea.Cmd {
+	// Implementation for exporting as Markdown
+	return nil
+}
+
+func (m *Model) exportPDF() tea.Cmd {
+	// Implementation for exporting as PDF/ePub
+	return nil
+}
+
 func (m *Model) askTextOptional(label, initial string, done func(*Model, string) tea.Cmd) {
 	m.prompt = &prompt{label: label, text: true, optional: true, input: []rune(initial), done: done}
 }
