@@ -71,7 +71,7 @@ func (m Model) menus() []menuTab {
 				{label: "Markdown...", run: (*Model).exportMarkdown},
 				{label: "ePub...", run: (*Model).exportPDF},
 				{sep: true},
-				{label: "Chapter Markdown...", run: (*Model).exportChapterMarkdown},
+				{label: "Chapter to Markdown...", run: (*Model).exportChapterMarkdown},
 			}},
 			{sep: true},
 			{label: "Quit", run: (*Model).requestQuit},
