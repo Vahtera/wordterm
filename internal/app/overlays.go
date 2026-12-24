@@ -9,7 +9,7 @@ import (
 )
 
 // Version is set at build time: -ldflags "-X github.com/Vahtera/wordterm/internal/app.Version=1.2.3"
-var Version = "development"
+var Version = "development version"
 
 // helpLines is the key list shown by F1 and by the built-in help project.
 func (m Model) helpLines() []string {
