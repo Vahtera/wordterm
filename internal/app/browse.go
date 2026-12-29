@@ -14,8 +14,10 @@ import (
 
 // browseState is the folder browser behind File > Open Project...
 // Enter on a folder that contains a project .json opens that project;
-// Enter on any other folder goes into it.
+// Enter on any other folder goes into it. File > Import uses the same browser
+// to pick a source.
 type browseState struct {
+	source  *importSource // nil when opening a project
 	dir     string
 	entries []browseEntry
 	idx     int
@@ -26,6 +28,8 @@ type browseState struct {
 type browseEntry struct {
 	name, path string
 	project    bool
+	file       bool // a file that can be imported
+	source     bool // can be imported
 }
 
 func isDir(path string, e os.DirEntry) bool {
@@ -55,10 +59,16 @@ func (b *browseState) cd(dir, selectName string) error {
 	}
 	for _, e := range des {
 		p := filepath.Join(abs, e.Name())
-		if strings.HasPrefix(e.Name(), ".") || !isDir(p, e) {
+		if strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		entries = append(entries, browseEntry{name: e.Name(), path: p, project: project.IsProjectDir(p)})
+		dir := isDir(p, e)
+		src := b.source != nil && b.source.folder == dir && b.source.matches(e.Name())
+		if !dir && !src {
+			continue
+		}
+		entries = append(entries, browseEntry{name: e.Name(), path: p, file: !dir, source: src,
+			project: dir && b.source == nil && project.IsProjectDir(p)})
 	}
 	b.dir, b.entries, b.idx, b.top, b.msg = abs, entries, 0, 0, ""
 	for i, e := range entries {
@@ -122,6 +132,11 @@ func (m *Model) browseKey(k string) tea.Cmd {
 			return nil
 		}
 		e := b.entries[b.idx]
+		if e.source && (k == "enter" || e.file) {
+			m.browse, m.importDir = nil, b.dir
+			m.importFrom(b.source, e.path)
+			return nil
+		}
 		if e.project && k == "enter" {
 			m.browse = nil
 			return m.switchProject(e.path)
@@ -151,10 +166,17 @@ func (m Model) browseBox() string {
 	if len(path) > w {
 		path = append([]rune("…"), path[len(path)-w+1:]...)
 	}
-	lines := []string{"Open Project", string(path), ""}
+	title, empty := "Open Project", " (no folders here)"
+	if b.source != nil {
+		title, empty = b.source.title, " (nothing to import here)"
+	}
+	lines := []string{title, string(path), ""}
 	for i := b.top; i < len(b.entries) && i < b.top+rows; i++ {
 		e := b.entries[i]
-		label := e.name + "/"
+		label := e.name
+		if !e.file {
+			label += "/"
+		}
 		if e.project {
 			label += "  [project]"
 		}
@@ -165,8 +187,8 @@ func (m Model) browseBox() string {
 		lines = append(lines, row)
 	}
 	if len(b.entries) == 0 {
-		lines = append(lines, " (no folders here)")
+		lines = append(lines, empty)
 	}
-	lines = append(lines, "", b.msg, "Enter: open/enter  Left: up  Esc: cancel")
+	lines = append(lines, "", b.msg, "Enter: open/choose  Left: up  Esc: cancel")
 	return m.theme.Box(strings.Join(lines, "\n"))
 }

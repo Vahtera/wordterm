@@ -67,6 +67,7 @@ type Settings struct {
 	AutosaveInterval int               `toml:"autosave_interval"` // seconds, minimum 5
 	DefaultSavePath  string            `toml:"default_save_path"` // parent folder for new projects
 	AuthorName       string            `toml:"author_name"`       // author of new projects
+	Language         string            `toml:"language"`          // language of exported ePubs, e.g. "en" or "fi"
 	Theme            string            `toml:"theme"` // default, high-contrast, pastel, sakura, ocean or user
 	// Themes optionally overrides single colors of a built-in theme, e.g. [themes.ocean].
 	Themes map[string]ThemeColors `toml:"themes,omitempty"`
@@ -85,7 +86,7 @@ func find(id string) (Action, bool) {
 func NavOnly(id string) bool { a, ok := find(id); return ok && a.NavOnly }
 
 func Default() Settings {
-	s := Settings{WordWrap: true, AutosaveInterval: 60, Theme: "default", Keys: map[string]string{}}
+	s := Settings{WordWrap: true, AutosaveInterval: 60, Language: "en", Theme: "default", Keys: map[string]string{}}
 	for _, a := range Actions {
 		s.Keys[a.ID] = a.Default
 	}
@@ -121,7 +122,7 @@ func Load() (Settings, string) {
 	if _, err := os.Stat(path); err != nil {
 		return s, ""
 	}
-	in := Settings{WordWrap: true, AutosaveInterval: 60, Theme: "default"}
+	in := Settings{WordWrap: true, AutosaveInterval: 60, Language: "en", Theme: "default"}
 	if _, err := toml.DecodeFile(path, &in); err != nil {
 		os.Rename(path, path+".broken")
 		return s, "Invalid config moved to config.toml.broken; using defaults"
@@ -131,6 +132,7 @@ func Load() (Settings, string) {
 	s.AutosaveInterval = max(in.AutosaveInterval, 5)
 	s.DefaultSavePath, s.AuthorName = in.DefaultSavePath, in.AuthorName
 	s.Theme, s.Themes = in.Theme, in.Themes
+	s.Language = strings.TrimSpace(in.Language)
 	if k, ok := in.Keys["add"]; ok { // the old "Add item" key is now "Add scene"
 		if _, has := in.Keys["add_scene"]; !has {
 			if in.Keys == nil {

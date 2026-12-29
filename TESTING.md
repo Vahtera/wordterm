@@ -51,3 +51,9 @@ Suggested: Kitty, GNOME Terminal / Konsole, Alacritty, WezTerm, Windows Terminal
 - [ ] Ctrl+Left/Right and Ctrl+Shift+Left/Right behave in your terminal; Ctrl+A selects everything.
 - [ ] Selections render correctly with word wrap off (long lines scrolling sideways), in Screenwriter Mode and in every theme.
 - [ ] Ctrl+C no longer quits; Ctrl+Q still does.
+
+## Import and export
+- [ ] File > Import > Scrivener / Markdown / ePub: the browser lists only folders and matching sources; the new project opens.
+- [ ] Importing under a name that already exists asks for another and leaves the old project alone.
+- [ ] File > Export > ePub and Chapter to ePub: the book opens in your reader (Calibre, Apple Books, Kobo...) with a working table of contents.
+- [ ] Import an ePub you did not make with Wordterm and check the chapter structure.

@@ -105,9 +105,36 @@ The built-in help project is read-only, but you can select and copy from it.
 
 ### Menus
 
-File: New Project..., Open Project..., Save, Save As..., Quit.
+File: New Project..., Open Project..., Save, Save As..., Import, Export, Quit.
 Settings: Navigator Size, Write Size, Screenwriter Mode, Rebind Keys, Word Wrap, Autosave, Change Theme..., Default Save Path..., Author Name...
 Help: About..., Keys.
+
+## Import and export
+
+### File > Import
+
+Pick the source in the file browser. Wordterm makes a **new** project in the Default Save Path (it asks for a
+folder if none is set), shows the number of chapters, scenes and words, lets you change the name, and opens it.
+The source is only read, and an existing project is never overwritten. Text is imported without formatting.
+
+- **Scrivener** (`.scriv` folder, Enter chooses it): the Manuscript folder only. Folders become chapters,
+  documents become scenes. Notes, synopses, research and trash are left out.
+- **Markdown**: `#` is the project, `##` a chapter, `###` a scene. Text directly below `##` becomes a scene called
+  `contents`; headings of level 4 and deeper are ordinary text. Names are joined with underscores
+  (`Story Catalogue (v15)` becomes `Story_Catalogue_v15`). Several `#` headings make several projects. If the file
+  has references such as `[4, 6]`, you are asked whether to remove them.
+- **ePub** (2 or 3, without DRM): the table of contents gives the structure. A top-level entry is a chapter, an entry
+  with entries below it a sub-chapter, any other a scene. Pages before the first entry are left out.
+
+### File > Export
+
+The whole project, or the selected chapter, as **Markdown** or **ePub** (EPUB 3). In an ePub, each line of a scene
+is a paragraph, `*word*` is italic, `**word**` bold, and a line such as `***` a centred scene break. The book's
+language comes from `language` in the settings file. An existing file of the same name is overwritten.
+
+An ePub made by Wordterm imports back with the same chapters, scenes and names (extra blank lines are not kept).
+Markdown export does **not** round-trip fully: import reads headings below `###` as ordinary text and joins names
+with underscores.
 
 ## Projects
 
@@ -200,6 +227,7 @@ Created on first change; plain TOML. Location: `~/.config/wordterm/config.toml` 
     autosave_interval = 60      # seconds, minimum 5
     default_save_path = ""
     author_name = ""
+    language = "en"             # language of exported ePubs, e.g. "fi"
     theme = "default"           # default | high-contrast | pastel | sakura | ocean | user
 
     [keys]
@@ -222,7 +250,7 @@ A config file that cannot be parsed is renamed to `config.toml.broken` and defau
     go vet ./... && go test ./...
 
 Layout: `internal/app` (model, menus, dialogs), `editor` (text buffer), `navigator` (tree), `project`
-(format and operations), `storage` (working copy, atomic writes, recovery), `settings` (TOML, key bindings),
+(format, operations, export), `importer` (Scrivener, Markdown, ePub), `storage` (working copy, atomic writes, recovery), `settings` (TOML, key bindings),
 `ui` (layout and drawing helpers). Rule: the app only ever touches the working copy; only `storage.Session`
 writes to the original.
 

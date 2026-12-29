@@ -28,69 +28,75 @@ func (m *Model) askSave() {
 	})
 }
 
-func (m *Model) exportMarkdown() tea.Cmd {
+// askExport asks where to write an export of the project, then writes it.
+func (m *Model) askExport(label, name, ext string, build func(m *Model) ([]byte, error)) tea.Cmd {
 	if m.flush() != nil {
 		return nil
 	}
-
-	defaultPath := m.proj.Meta.Name + ".md"
+	def := project.FileStem(name) + ext
 	if m.cfg.DefaultSavePath != "" {
-		defaultPath = filepath.Join(m.cfg.DefaultSavePath, defaultPath)
+		def = filepath.Join(m.cfg.DefaultSavePath, def)
 	}
-
-	m.askText("Export Markdown to:", defaultPath, func(m *Model, outPath string) tea.Cmd {
-		if !strings.HasSuffix(strings.ToLower(outPath), ".md") {
-			outPath += ".md"
+	m.askText(label, def, func(m *Model, out string) tea.Cmd {
+		out = settings.ExpandPath(out)
+		if !strings.HasSuffix(strings.ToLower(out), ext) {
+			out += ext
 		}
-		md, err := m.proj.ExportMarkdown()
+		data, err := build(m)
 		if err != nil {
 			return m.fail(err)
 		}
-		if err := storage.WriteFileAtomic(outPath, []byte(md), 0o644); err != nil {
+		if err := storage.WriteFileAtomic(out, data, 0o644); err != nil {
 			return m.fail(err)
 		}
-		m.msg = "Exported to " + outPath
+		m.msg = "Exported to " + out
 		return nil
 	})
 	return nil
 }
 
-func (m *Model) exportChapterMarkdown() tea.Cmd {
-	if m.flush() != nil {
-		return nil
-	}
+// selectedChapter is the chapter that is selected, or holds the selected scene.
+func (m *Model) selectedChapter() (string, bool) {
 	it := m.nav.Selected(&m.proj.Meta)
 	if it.Kind == navigator.Root || it.Chapter == "" {
 		m.msg = "Select a chapter or scene in the Navigator first"
-		return nil
+		return "", false
 	}
-
-	chapterPath := it.Chapter
-	defaultPath := project.BaseName(chapterPath) + ".md"
-	if m.cfg.DefaultSavePath != "" {
-		defaultPath = filepath.Join(m.cfg.DefaultSavePath, defaultPath)
-	}
-
-	m.askText("Export chapter to:", defaultPath, func(m *Model, outPath string) tea.Cmd {
-		if !strings.HasSuffix(strings.ToLower(outPath), ".md") {
-			outPath += ".md"
-		}
-		md, err := m.proj.ExportChapterMarkdown(chapterPath)
-		if err != nil {
-			return m.fail(err)
-		}
-		if err := storage.WriteFileAtomic(outPath, []byte(md), 0o644); err != nil {
-			return m.fail(err)
-		}
-		m.msg = "Exported chapter to " + outPath
-		return nil
-	})
-	return nil
+	return it.Chapter, true
 }
 
-func (m *Model) exportPDF() tea.Cmd {
-	// Implementation for exporting as PDF/ePub
-	return nil
+func (m *Model) exportMarkdown() tea.Cmd {
+	return m.askExport("Export Markdown to:", m.proj.Meta.Name, ".md", func(m *Model) ([]byte, error) {
+		s, err := m.proj.ExportMarkdown()
+		return []byte(s), err
+	})
+}
+
+func (m *Model) exportChapterMarkdown() tea.Cmd {
+	ch, ok := m.selectedChapter()
+	if !ok {
+		return nil
+	}
+	return m.askExport("Export chapter to:", project.BaseName(ch), ".md", func(m *Model) ([]byte, error) {
+		s, err := m.proj.ExportChapterMarkdown(ch)
+		return []byte(s), err
+	})
+}
+
+func (m *Model) exportEPUB() tea.Cmd {
+	return m.askExport("Export ePub to:", m.proj.Meta.Name, ".epub", func(m *Model) ([]byte, error) {
+		return m.proj.ExportEPUB(m.cfg.Language)
+	})
+}
+
+func (m *Model) exportChapterEPUB() tea.Cmd {
+	ch, ok := m.selectedChapter()
+	if !ok {
+		return nil
+	}
+	return m.askExport("Export chapter to:", project.BaseName(ch), ".epub", func(m *Model) ([]byte, error) {
+		return m.proj.ExportChapterEPUB(ch, m.cfg.Language)
+	})
 }
 
 func (m *Model) askTextOptional(label, initial string, done func(*Model, string) tea.Cmd) {

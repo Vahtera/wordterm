@@ -63,7 +63,9 @@ type Model struct {
 	themeSel     *themeState
 	helpTop      int          // first visible line of the help overlay
 	clip         string       // Wordterm's own clipboard (Ctrl+C / Ctrl+X / Ctrl+V)
-	browse       *browseState // File > Open Project... folder browser
+	browse       *browseState // File > Open Project... and File > Import browser
+	importDir    string       // folder the last import came from
+	report       []string     // notes shown after an import
 	screenwriter bool
 	prevFocus    Focus
 	autoPaused   bool // autosave stopped because the original changed outside Wordterm
@@ -75,6 +77,7 @@ const (
 	ovNone overlayKind = iota
 	ovHelp
 	ovAbout
+	ovReport
 )
 
 type adjustKind int
@@ -351,7 +354,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "up":
 				m.helpTop = max(m.helpTop-1, 0)
 			case "down":
-				m.helpTop = min(m.helpTop+1, max(len(m.helpLines())-m.helpVisible(), 0))
+				m.helpTop = min(m.helpTop+1, max(m.overlayLen()-m.helpVisible(), 0))
 			}
 		case m.adjust != adjNone:
 			m.adjustKey(k)
@@ -748,6 +751,8 @@ func (m Model) applyOverlays(s string) string {
 		return center(m.helpBox())
 	case m.overlay == ovAbout:
 		return center(m.aboutBox())
+	case m.overlay == ovReport:
+		return center(m.reportBox())
 	case m.menu != nil:
 		mainBox := m.menuBox()
 		s = ui.Overlay(s, mainBox, 0, 0)

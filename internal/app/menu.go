@@ -67,11 +67,17 @@ func (m Model) menus() []menuTab {
 			{label: "Save", run: do(func(m *Model) { m.askSave() })},
 			{label: "Save As...", run: (*Model).saveAs},
 			{sep: true},
+			{label: "Import", children: []menuItem{
+				{label: "Scrivener...", run: (*Model).importScrivener},
+				{label: "Markdown...", run: (*Model).importMarkdown},
+				{label: "ePub...", run: (*Model).importEPUB},
+			}},
 			{label: "Export", children: []menuItem{
 				{label: "Markdown...", run: (*Model).exportMarkdown},
-				{label: "ePub...", run: (*Model).exportPDF},
+				{label: "ePub...", run: (*Model).exportEPUB},
 				{sep: true},
 				{label: "Chapter to Markdown...", run: (*Model).exportChapterMarkdown},
+				{label: "Chapter to ePub...", run: (*Model).exportChapterEPUB},
 			}},
 			{sep: true},
 			{label: "Quit", run: (*Model).requestQuit},
