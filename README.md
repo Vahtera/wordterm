@@ -105,9 +105,11 @@ The built-in help project is read-only, but you can select and copy from it.
 
 ### Menus
 
-File: New Project..., Open Project..., Save, Save As..., Import, Export, Quit.
+File: New Project..., Open Project..., Save, Save As..., Project Info..., Import, Export, Quit.
 Settings: Navigator Size, Write Size, Screenwriter Mode, Rebind Keys, Word Wrap, Autosave, Change Theme..., Default Save Path..., Author Name...
 Help: About..., Keys.
+
+File → Project Info... edits the author and author info of the open project. Author Name in Settings only sets the default for new and imported projects.
 
 ## Import and export
 

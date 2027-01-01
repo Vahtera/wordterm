@@ -217,6 +217,29 @@ func (m *Model) askSavePath() tea.Cmd {
 	return nil
 }
 
+// projectInfo edits the author fields of the open project. Nothing changes
+// until both prompts are confirmed; Esc on either one cancels.
+func (m *Model) projectInfo() tea.Cmd {
+	if m.readOnly() {
+		return nil
+	}
+	m.askTextOptional("Project author (empty clears):", m.proj.Meta.Author, func(m *Model, author string) tea.Cmd {
+		m.askTextOptional("Author info (empty clears):", m.proj.Meta.AuthorInfo, func(m *Model, info string) tea.Cmd {
+			meta := &m.proj.Meta
+			oldAuthor, oldInfo := meta.Author, meta.AuthorInfo
+			meta.Author, meta.AuthorInfo = author, info
+			if err := m.proj.WriteMeta(); err != nil { // working copy
+				meta.Author, meta.AuthorInfo = oldAuthor, oldInfo
+				return m.fail(err)
+			}
+			m.msg = "Project info updated (save to keep it)"
+			return nil
+		})
+		return nil
+	})
+	return nil
+}
+
 func (m *Model) askAuthor() tea.Cmd {
 	m.askTextOptional("Author name (empty clears):", m.cfg.AuthorName, func(m *Model, a string) tea.Cmd {
 		m.cfg.AuthorName = a

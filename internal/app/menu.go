@@ -66,6 +66,7 @@ func (m Model) menus() []menuTab {
 			{label: "Open Project...", run: (*Model).openProject},
 			{label: "Save", run: do(func(m *Model) { m.askSave() })},
 			{label: "Save As...", run: (*Model).saveAs},
+			{label: "Project Info...", run: (*Model).projectInfo},
 			{sep: true},
 			{label: "Import", children: []menuItem{
 				{label: "Scrivener...", run: (*Model).importScrivener},

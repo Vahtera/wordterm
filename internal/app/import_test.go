@@ -53,8 +53,8 @@ func TestImportExportThroughMenus(t *testing.T) {
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(Model)
 
-	// File: New, Open, Save, Save As, Import, Export
-	importMenu := []tea.KeyPressMsg{esc, down, down, down, down, enter}
+	// File: New, Open, Save, Save As, Project Info, Import, Export
+	importMenu := []tea.KeyPressMsg{esc, down, down, down, down, down, enter}
 	m = send(m, importMenu...)
 	m = send(m, down, enter) // Markdown
 	if m.browse == nil {
